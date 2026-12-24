@@ -42,7 +42,7 @@
   .tile .ico svg{width:20px;height:20px;stroke:var(--primary);fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
   .tile .t{font-size:15px;font-weight:700}
   .tile .d{font-size:12px;color:var(--muted)}
-  .pill{display:inline-block;background:rgba(201,162,39,.16);color:#6b5310;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700}
+  .pill{display:inline-block;align-self:flex-start;background:rgba(201,162,39,.16);color:#6b5310;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700}
   .panel{position:fixed;inset:0;background:rgba(22,36,31,.45);display:none;align-items:flex-end;justify-content:center;z-index:50}
   .panel.show{display:flex}
   .sheet{background:#fff;border-radius:20px 20px 0 0;padding:24px;width:100%;max-width:520px}
@@ -206,9 +206,13 @@
       counts.students = c2.count;
     } catch (e) {}
 
+    function line(label, n, emptyText) {
+      if (n === null) return label + ": —";
+      return label + ": <b style='display:inline;color:var(--primary)'>" + n + "</b>" + (n === 0 ? " <span style='color:var(--muted)'>(" + emptyText + ")</span>" : "");
+    }
     el("stats").innerHTML =
-      "الحلقات المتاحة لك: <b style='display:inline;color:var(--primary)'>" + (counts.circles === null ? "—" : counts.circles) + "</b><br />" +
-      "الطالبات المتاحات لك: <b style='display:inline;color:var(--primary)'>" + (counts.students === null ? "—" : counts.students) + "</b>";
+      line("الحلقات المتاحة لك", counts.circles, "لسه مفيش حلقات — تبدأ من المرحلة الجاية") + "<br />" +
+      line("الطالبات المتاحات لك", counts.students, "لسه مفيش طالبات مسجلين");
 
     renderTiles();
   }
