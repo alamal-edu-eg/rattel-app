@@ -154,7 +154,7 @@
       icon: '<path d="M12 3v10"/><path d="M8 9v4a4 4 0 0 0 8 0V9"/><path d="M5 20h14"/>' },
     { key: "mushaf",    title: "المصحف",    desc: "نص عثماني وصفحات",    ready: true,
       icon: '<path d="M12 6.5C10 5 7.5 4.5 5 4.5V18c2.5 0 5 .5 7 2 2-1.5 4.5-2 7-2V4.5c-2.5 0-5 .5-7 2z"/><path d="M12 6.5V20"/>' },
-    { key: "messages",  title: "الرسائل",   desc: "تواصل مع أولياء الأمور",  ready: false,
+    { key: "messages",  title: "الرسائل",   desc: "تواصل مع أولياء الأمور",  ready: true,
       icon: '<path d="M4 6h16v10H8l-4 4z"/><path d="M8 10h8"/>' },
     { key: "reports",   title: "التقارير",  desc: "تقارير أسبوعية وتصدير",   ready: false,
       icon: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h6"/><path d="M9 16h4"/>' }
@@ -874,10 +874,137 @@
     saveLast(n);
   }
 
+  // ---------- الرسائل ----------
+  var MSGS = [], PROFILES = {};
+  function nameOf(uid) {
+    var p = PROFILES[uid];
+    return p ? (p.full_name || p.email || uid.slice(0, 6)) : uid.slice(0, 6);
+  }
+  async function loadProfiles(ids) {
+    var need = ids.filter(function (i) { return i && !PROFILES[i]; });
+    if (!need.length) return;
+    var r = await client.from("profiles").select("id, full_name, role, email").in("id", need);
+    (r.data || []).forEach(function (p) { PROFILES[p.id] = p; });
+  }
+
+  async function openMessages() {
+    el("panelText").textContent = "الرسائل: محادثاتك مع أولياء الأمور والمعلمات.";
+    el("panelBody").innerHTML = '<div class="fb" id="msgFb"></div><div class="list" id="msgList">…</div>';
+    await loadMessages();
+  }
+
+  async function loadMessages() {
+    var u = await client.auth.getUser();
+    var uid = u.data && u.data.user ? u.data.user.id : null;
+    if (!uid) return;
+    var r = await client.from("messages")
+      .select("id, sender_id, recipient_id, body, read_at, created_at, student_id")
+      .or("sender_id.eq." + uid + ",recipient_id.eq." + uid)
+      .order("created_at", { ascending: false }).limit(200);
+    MSGS = r.data || [];
+    var ids = [];
+    MSGS.forEach(function (m) { ids.push(m.sender_id); ids.push(m.recipient_id); });
+    await loadProfiles(Array.from(new Set(ids)));
+    renderThreads(uid);
+  }
+
+  function renderThreads(uid) {
+    var box = el("msgList");
+    if (!box) return;
+    var map = {};
+    MSGS.forEach(function (m) {
+      var other = m.sender_id === uid ? m.recipient_id : m.sender_id;
+      if (!map[other]) map[other] = { id: other, last: m, unread: 0 };
+      if (m.recipient_id === uid && !m.read_at) map[other].unread++;
+    });
+    var keys = Object.keys(map);
+    if (!keys.length) {
+      box.innerHTML = '<div class="item"><span class="meta">لسه مفيش رسائل. ابدأي محادثة من زر «رسالة جديدة».</span></div>';
+    } else {
+      box.innerHTML = keys.map(function (k) {
+        var t = map[k];
+        return '<button class="item rowbtn" data-thread="' + t.id + '" type="button">' +
+          '<span>' + esc(nameOf(t.id)) + (t.unread ? ' <span class="pill">' + arNum(t.unread) + ' جديد</span>' : '') + '</span>' +
+          '<span class="meta">' + esc(t.last.body).slice(0, 40) + '</span></button>';
+      }).join("");
+      Array.prototype.forEach.call(box.querySelectorAll("button[data-thread]"), function (b) {
+        b.addEventListener("click", function () { openThread(b.getAttribute("data-thread")); });
+      });
+    }
+    var btn = document.createElement("button");
+    btn.className = "btn2"; btn.type = "button"; btn.textContent = "+ رسالة جديدة";
+    btn.addEventListener("click", function () { newMessage(); });
+    box.parentNode.insertBefore(btn, box);
+  }
+
+  async function newMessage() {
+    var r = await client.from("profiles").select("id, full_name, role, email").order("full_name").limit(100);
+    var people = (r.data || []).filter(function (p) { return p.id !== (client.auth.getUser && true ? null : null); });
+    var box = el("msgList");
+    var opts = people.map(function (p) { return '<option value="' + p.id + '">' + esc(p.full_name || p.email) + ' (' + (ROLE_AR[p.role] || p.role) + ')</option>'; }).join("");
+    el("panelBody").insertAdjacentHTML("afterbegin",
+      '<div id="msgNew" class="card" style="margin-bottom:10px;padding:12px">' +
+        '<label for="msgTo">إلى</label><select id="msgTo">' + (opts || '<option value="">مفيش مستخدمين</option>') + '</select>' +
+        '<label for="msgBody">الرسالة</label><textarea id="msgBody" rows="3"></textarea>' +
+        '<button class="btn2" id="msgSend" type="button">إرسال</button>' +
+        '<div class="fb" id="msgNewFb"></div>' +
+      '</div>');
+    el("msgSend").addEventListener("click", async function () {
+      var fb = el("msgNewFb");
+      var to = el("msgTo").value;
+      var body = el("msgBody").value.trim();
+      if (!to || body.length < 1) { fb.className = "fb show err"; fb.textContent = "اختاري المستلم واكتبي الرسالة."; return; }
+      var u = await client.auth.getUser();
+      var rr = await client.from("messages").insert({ sender_id: u.data.user.id, recipient_id: to, body: body });
+      if (rr.error) { fb.className = "fb show err"; fb.textContent = "مقدرتش أبعت: " + (rr.error.message || "خطأ"); return; }
+      fb.className = "fb show ok"; fb.textContent = "اتبعتت.";
+      await loadMessages();
+      openThread(to);
+    });
+  }
+
+  async function openThread(otherId) {
+    var u = await client.auth.getUser();
+    var uid = u.data.user.id;
+    var r = await client.from("messages")
+      .select("id, sender_id, recipient_id, body, read_at, created_at")
+      .or("and(sender_id.eq." + uid + ",recipient_id.eq." + otherId + "),and(sender_id.eq." + otherId + ",recipient_id.eq." + uid + ")")
+      .order("created_at", { ascending: true }).limit(200);
+    var msgs = r.data || [];
+    var unread = msgs.filter(function (m) { return m.recipient_id === uid && !m.read_at; });
+    for (var i = 0; i < unread.length; i++) {
+      await client.from("messages").update({ read_at: new Date().toISOString() }).eq("id", unread[i].id);
+    }
+    el("panelText").textContent = "محادثة مع " + nameOf(otherId);
+    el("panelBody").innerHTML =
+      '<div class="list" id="thread">' + (msgs.length ? msgs.map(function (m) {
+        var mine = m.sender_id === uid;
+        return '<div class="item" style="flex-direction:column;align-items:stretch;gap:4px">' +
+          '<div style="display:flex;justify-content:space-between"><b>' + (mine ? "أنا" : esc(nameOf(m.sender_id))) + '</b>' +
+          '<span class="meta">' + txt(m.created_at).slice(0, 16).replace("T", " ") + (m.read_at ? " · اتقرت" : "") + '</span></div>' +
+          '<div>' + esc(m.body) + '</div></div>';
+      }).join("") : '<div class="item"><span class="meta">مفيش رسائل في المحادثة دي.</span></div>') + '</div>' +
+      '<label for="thBody">رد</label><textarea id="thBody" rows="2"></textarea>' +
+      '<button class="btn2" id="thSend" type="button">إرسال</button>' +
+      '<button class="ghost" id="thBack" type="button">رجوع للرسائل</button>' +
+      '<div class="fb" id="thFb"></div>';
+    el("thBack").addEventListener("click", function () { openMessages(); });
+    el("thSend").addEventListener("click", async function () {
+      var fb = el("thFb");
+      var body = el("thBody").value.trim();
+      if (!body) return;
+      var rr = await client.from("messages").insert({ sender_id: uid, recipient_id: otherId, body: body });
+      if (rr.error) { fb.className = "fb show err"; fb.textContent = "مقدرتش أبعت: " + (rr.error.message || "خطأ"); return; }
+      await loadMessages();
+      openThread(otherId);
+    });
+  }
+
   function openPanel(t) {
     el("panelTitle").textContent = t.title;
     el("panelBody").innerHTML = "";
-    if (t.key === "mushaf") { openMushaf(); }
+    if (t.key === "messages") { openMessages(); }
+    else if (t.key === "mushaf") { openMushaf(); }
     else if (t.key === "recitation") { openRecitationPanel(); }
     else if (t.key === "students") { el("panelText").textContent = "سجّلي طالبة جديدة، أو شوفي المسجّلات."; openStudents(); }
     else if (t.key === "circles") { el("panelText").textContent = "اعملي حلقة جديدة، أو شوفي الحلقات."; openCircles(); }
