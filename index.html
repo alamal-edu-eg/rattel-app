@@ -340,6 +340,7 @@
 
   async function loadDashboard(user) {
     showDash();
+    renderTiles();
     el("whoBox").innerHTML = '<span id="whoName">…</span><span id="whoRole"></span>';
 
     var profile = null;
@@ -363,11 +364,12 @@
       counts.students = c2.count;
     } catch (e) {}
 
-    function line(label, n, emptyText) {
-      if (n === null) return label + ": —";
-      return label + ": <b style='display:inline;color:var(--primary)'>" + n + "</b>" + (n === 0 ? " <span style='color:var(--muted)'>(" + emptyText + ")</span>" : "");
-    }
     renderStats(counts);
+  }
+
+  function line(label, n, emptyText) {
+    if (n === null) return label + ": —";
+    return label + ": <b style='display:inline;color:var(--primary)'>" + n + "</b>" + (n === 0 ? " <span style='color:var(--muted)'>(" + emptyText + ")</span>" : "");
   }
 
   function renderStats(counts) {
