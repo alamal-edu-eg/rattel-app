@@ -878,12 +878,12 @@
   var MSGS = [], PROFILES = {};
   function nameOf(uid) {
     var p = PROFILES[uid];
-    return p ? (p.full_name || p.email || uid.slice(0, 6)) : uid.slice(0, 6);
+    return p ? (p.full_name || uid.slice(0, 6)) : uid.slice(0, 6);
   }
   async function loadProfiles(ids) {
     var need = ids.filter(function (i) { return i && !PROFILES[i]; });
     if (!need.length) return;
-    var r = await client.from("profiles").select("id, full_name, role, email").in("id", need);
+    var r = await client.from("profiles").select("id, full_name, role").in("id", need);
     (r.data || []).forEach(function (p) { PROFILES[p.id] = p; });
   }
 
@@ -938,10 +938,10 @@
   }
 
   async function newMessage() {
-    var r = await client.from("profiles").select("id, full_name, role, email").order("full_name").limit(100);
+    var r = await client.from("profiles").select("id, full_name, role").order("full_name").limit(100);
     var people = (r.data || []).filter(function (p) { return p.id !== (client.auth.getUser && true ? null : null); });
     var box = el("msgList");
-    var opts = people.map(function (p) { return '<option value="' + p.id + '">' + esc(p.full_name || p.email) + ' (' + (ROLE_AR[p.role] || p.role) + ')</option>'; }).join("");
+    var opts = people.map(function (p) { return '<option value="' + p.id + '">' + esc(p.full_name || 'مستخدم') + ' (' + (ROLE_AR[p.role] || p.role) + ')</option>'; }).join("");
     el("panelBody").insertAdjacentHTML("afterbegin",
       '<div id="msgNew" class="card" style="margin-bottom:10px;padding:12px">' +
         '<label for="msgTo">إلى</label><select id="msgTo">' + (opts || '<option value="">مفيش مستخدمين</option>') + '</select>' +
