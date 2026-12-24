@@ -83,6 +83,10 @@
   .msSurah{text-align:center;font-size:19px;color:var(--primary);border:1px solid rgba(15,107,79,.25);border-radius:10px;margin:12px 0;padding:6px}
   .msAyah{white-space:normal}
   .msNum{display:inline-block;min-width:26px;text-align:center;font-size:14px;color:#8a6a2f;border:1px solid rgba(138,106,47,.45);border-radius:50%;padding:0 4px;margin:0 4px;vertical-align:middle}
+  @media print{body>*:not(.panel){display:none!important}.panel{position:static!important;background:none!important;padding:0!important}.panel .ghost,.panel .btn2,.panel label,.panel select,.panel input,.panel textarea{display:none!important}.sheet{box-shadow:none!important;max-width:100%!important}}
+  .stat{flex:1;border:1px solid rgba(15,107,79,.2);border-radius:12px;padding:10px;text-align:center}
+  .stat b{display:block;font-size:20px;color:var(--primary)}
+  .stat span{font-size:12px;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -156,7 +160,7 @@
       icon: '<path d="M12 6.5C10 5 7.5 4.5 5 4.5V18c2.5 0 5 .5 7 2 2-1.5 4.5-2 7-2V4.5c-2.5 0-5 .5-7 2z"/><path d="M12 6.5V20"/>' },
     { key: "messages",  title: "الرسائل",   desc: "تواصل مع أولياء الأمور",  ready: true,
       icon: '<path d="M4 6h16v10H8l-4 4z"/><path d="M8 10h8"/>' },
-    { key: "reports",   title: "التقارير",  desc: "تقارير أسبوعية وتصدير",   ready: false,
+    { key: "reports",   title: "التقارير",  desc: "تقارير أسبوعية وتصدير",   ready: true,
       icon: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h6"/><path d="M9 16h4"/>' }
   ];
 
@@ -1000,10 +1004,108 @@
     });
   }
 
+  // ---------- التقارير ----------
+  var REP_ROWS = [], REP_PERIOD = 7, REP_STUDENT = "";
+  function gradeCounts(rows) {
+    var c = { excellent: 0, very_good: 0, good: 0, needs_work: 0, repeat: 0, none: 0 };
+    rows.forEach(function (r) { if (r.grade) { c[r.grade] = (c[r.grade] || 0) + 1; } else { c.none++; } });
+    return c;
+  }
+  function ayahCount(r) {
+    if (r.surah_from === r.surah_to) return Math.max(0, r.ayah_to - r.ayah_from + 1);
+    var from = null, to = null;
+    for (var i = 0; i < SURAHS_PG.length; i++) {
+      if (SURAHS_PG[i].number === r.surah_from) from = SURAHS_PG[i];
+      if (SURAHS_PG[i].number === r.surah_to) to = SURAHS_PG[i];
+    }
+    if (!from || !to) return 0;
+    var n = (from.ayah_count || 0) - r.ayah_from + 1;
+    for (var s = r.surah_from + 1; s < r.surah_to; s++) {
+      for (var j = 0; j < SURAHS_PG.length; j++) { if (SURAHS_PG[j].number === s) n += (SURAHS_PG[j].ayah_count || 0); }
+    }
+    return n + r.ayah_to;
+  }
+
+  async function openReports() {
+    el("panelText").textContent = "التقارير: ملخّص تسميع الطالبات في فترة، وجاهز للطباعة أو PDF.";
+    el("panelBody").innerHTML =
+      '<div class="row" style="margin-top:6px">' +
+        '<div><label for="rpStudent">الطالبة</label><select id="rpStudent"><option value="">كل الطالبات</option></select></div>' +
+        '<div><label for="rpPeriod">الفترة</label><select id="rpPeriod">' +
+          '<option value="7">آخر ٧ أيام</option><option value="30">آخر ٣٠ يوم</option><option value="0">كل الفترات</option>' +
+        '</select></div>' +
+      '</div>' +
+      '<button class="btn2" id="rpRun" type="button">تحديث التقرير</button>' +
+      '<button class="ghost" id="rpPrint" type="button">طباعة / PDF</button>' +
+      '<div id="rpOut" style="margin-top:10px"></div>';
+    await loadData();
+    await loadSurahPages();
+    var sel = el("rpStudent");
+    sel.innerHTML = '<option value="">كل الطالبات</option>' + STUDENTS.map(function (s) {
+      return '<option value="' + s.id + '">' + esc(s.full_name) + '</option>';
+    }).join("");
+    el("rpRun").addEventListener("click", function () { REP_STUDENT = el("rpStudent").value; REP_PERIOD = parseInt(el("rpPeriod").value, 10); runReport(); });
+    el("rpPrint").addEventListener("click", function () { window.print(); });
+    runReport();
+  }
+
+  async function runReport() {
+    var box = el("rpOut");
+    if (!box) return;
+    box.innerHTML = '<span class="meta">بيتحضّر…</span>';
+    var q = client.from("recitation_entries")
+      .select("id, student_id, kind, surah_from, ayah_from, surah_to, ayah_to, grade, mistakes_count, notes, recited_at, pages_count")
+      .order("recited_at", { ascending: false }).limit(500);
+    if (REP_STUDENT) q = q.eq("student_id", REP_STUDENT);
+    if (REP_PERIOD > 0) {
+      var since = new Date(Date.now() - REP_PERIOD * 86400000).toISOString();
+      q = q.gte("recited_at", since);
+    }
+    var r = await q;
+    if (r.error) { box.innerHTML = '<div class="fb show err">مقدرتش أقرأ التسميعات: ' + esc(r.error.message) + '</div>'; return; }
+    REP_ROWS = r.data || [];
+    var g = gradeCounts(REP_ROWS);
+    var ayahs = 0, pages = 0;
+    REP_ROWS.forEach(function (x) { ayahs += ayahCount(x); pages += (x.pages_count ? Number(x.pages_count) : 0); });
+    var title = REP_STUDENT ? nameOfStudent(REP_STUDENT) : "كل الطالبات";
+    var periodTxt = REP_PERIOD === 7 ? "آخر ٧ أيام" : (REP_PERIOD === 30 ? "آخر ٣٠ يوم" : "كل الفترات");
+    box.innerHTML =
+      '<div class="report" id="reportBox">' +
+        '<h3 style="margin:0 0 4px">تقرير التسميع — ' + esc(title) + '</h3>' +
+        '<div class="meta" style="margin-bottom:10px">' + periodTxt + ' · اتولد في ' + new Date().toLocaleDateString("ar-EG") + '</div>' +
+        '<div class="row">' +
+          '<div class="stat"><b>' + arNum(REP_ROWS.length) + '</b><span>تسميع</span></div>' +
+          '<div class="stat"><b>' + arNum(ayahs) + '</b><span>آية</span></div>' +
+          '<div class="stat"><b>' + arNum(pages) + '</b><span>صفحة</span></div>' +
+        '</div>' +
+        '<div class="list" style="margin-top:10px">' +
+          '<div class="item"><span>ممتاز</span><span class="meta">' + arNum(g.excellent) + '</span></div>' +
+          '<div class="item"><span>جيد جدًا</span><span class="meta">' + arNum(g.very_good) + '</span></div>' +
+          '<div class="item"><span>جيد</span><span class="meta">' + arNum(g.good) + '</span></div>' +
+          '<div class="item"><span>محتاج شغل</span><span class="meta">' + arNum(g.needs_work) + '</span></div>' +
+          '<div class="item"><span>إعادة</span><span class="meta">' + arNum(g.repeat) + '</span></div>' +
+          '<div class="item"><span>بدون تقييم</span><span class="meta">' + arNum(g.none) + '</span></div>' +
+        '</div>' +
+        '<h4 style="margin:14px 0 6px">التفاصيل</h4>' +
+        '<div class="list">' +
+          (REP_ROWS.length ? REP_ROWS.map(function (x) {
+            var st = STUDENTS.filter(function (s) { return s.id === x.student_id; })[0];
+            return '<div class="item"><span>' + (st ? esc(st.full_name) : "—") + ' · ' + surahName(x.surah_from) + ' ' + x.ayah_from + ' → ' + surahName(x.surah_to) + ' ' + x.ayah_to + '</span>' +
+              '<span class="meta">' + txt(x.recited_at).slice(0, 10) + ' · ' + (x.grade ? (GRADE_AR[x.grade] || x.grade) : "بدون تقييم") + '</span></div>';
+          }).join("") : '<div class="item"><span class="meta">مفيش تسميعات في الفترة دي.</span></div>') +
+        '</div>' +
+      '</div>';
+  }
+  function nameOfStudent(id) {
+    for (var i = 0; i < STUDENTS.length; i++) { if (STUDENTS[i].id === id) return STUDENTS[i].full_name; }
+    return "طالبة";
+  }
+
   function openPanel(t) {
     el("panelTitle").textContent = t.title;
     el("panelBody").innerHTML = "";
-    if (t.key === "messages") { openMessages(); }
+    if (t.key === "reports") { openReports(); }
+    else if (t.key === "messages") { openMessages(); }
     else if (t.key === "mushaf") { openMushaf(); }
     else if (t.key === "recitation") { openRecitationPanel(); }
     else if (t.key === "students") { el("panelText").textContent = "سجّلي طالبة جديدة، أو شوفي المسجّلات."; openStudents(); }
