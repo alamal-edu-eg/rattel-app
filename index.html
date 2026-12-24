@@ -145,7 +145,7 @@
       icon: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M8 7h7"/>' },
     { key: "students",  title: "الطالبات",  desc: "الملفات والمستويات",      ready: true,
       icon: '<circle cx="9" cy="8" r="3"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0"/><path d="M16 11a3 3 0 1 0 0-6"/><path d="M17.5 20a5.5 5.5 0 0 0-3-4.9"/>' },
-    { key: "recitation",title: "التسميع",   desc: "سجل التسميع والتقارير",   ready: false,
+    { key: "recitation",title: "التسميع",   desc: "سجل التسميع والتقييم",   ready: true,
       icon: '<path d="M12 3v10"/><path d="M8 9v4a4 4 0 0 0 8 0V9"/><path d="M5 20h14"/>' },
     { key: "mushaf",    title: "المصحف",    desc: "نص عثماني وورد اليوم",    ready: false,
       icon: '<path d="M12 6.5C10 5 7.5 4.5 5 4.5V18c2.5 0 5 .5 7 2 2-1.5 4.5-2 7-2V4.5c-2.5 0-5 .5-7 2z"/><path d="M12 6.5V20"/>' },
@@ -359,10 +359,12 @@
         '<div class="item"><span>تاريخ الميلاد</span><span class="meta">' + (s.birth_date ? esc(s.birth_date) : "—") + '</span></div>' +
         '<div class="item"><span>ملاحظات</span><span class="meta">' + (s.notes ? esc(s.notes) : "—") + '</span></div>' +
       '</div>' +
+      '<div id="recBox"></div>' +
       '<button class="ghost" id="stBack" type="button">رجوع للقايمة</button>';
 
     el("stEdit").addEventListener("click", function () { studentForm(s); });
     el("stBack").addEventListener("click", function () { openStudents(); });
+    loadRecitations(s.id);
     el("stToggle").addEventListener("click", async function () {
       var fb = el("stFb");
       var next = s.status === "active" ? "paused" : "active";
@@ -528,10 +530,208 @@
     });
   }
 
+  async function openRecitationPanel() {
+    el("panelText").textContent = "اختاري الطالبة عشان تسمعي تسميعها وتقيّميه.";
+    el("panelBody").innerHTML = '<div class="list" id="rcPick">…</div>';
+    await loadData();
+    var box = el("rcPick");
+    if (!STUDENTS.length) { box.innerHTML = '<div class="item"><span class="meta">لسه مفيش طالبات. ضيفي طالبة الأول من قسم الطالبات.</span></div>'; return; }
+    box.innerHTML = STUDENTS.map(function (s) {
+      return '<button class="item rowbtn" data-id="' + s.id + '" type="button">' +
+        '<span>' + esc(s.full_name) + badge(s.status) + '</span>' +
+        '<span class="meta">' + esc(circleNameOf(s.id)) + '</span></button>';
+    }).join("");
+    bindRows(box, studentProfile);
+  }
+
+  // ---------- التسميع ----------
+  var SURAHS = [];
+  var RECS = [], AUDIOS = [];
+  var KIND_AR = { new_memorization: "حفظ جديد", near_review: "مراجعة قريبة", far_review: "مراجعة بعيدة", consolidation: "تثبيت", test: "اختبار" };
+  var GRADE_AR = { excellent: "ممتاز", very_good: "جيد جدًا", good: "جيد", needs_work: "محتاج شغل", repeat: "إعادة" };
+
+  async function loadSurahs() {
+    if (SURAHS.length) return;
+    var r = await client.from("quran_surahs").select("number, name_ar, ayah_count").order("number");
+    SURAHS = r.data || [];
+  }
+  function surahName(n) {
+    for (var i = 0; i < SURAHS.length; i++) { if (SURAHS[i].number === n) return SURAHS[i].name_ar; }
+    return "سورة " + n;
+  }
+  function audioFor(entryId) {
+    for (var i = 0; i < AUDIOS.length; i++) { if (AUDIOS[i].recitation_entry_id === entryId) return AUDIOS[i]; }
+    return null;
+  }
+
+  async function loadRecitations(studentId) {
+    await loadSurahs();
+    var r = await client.from("recitation_entries")
+      .select("id, kind, surah_from, ayah_from, surah_to, ayah_to, grade, mistakes_count, notes, recited_at")
+      .eq("student_id", studentId).order("recited_at", { ascending: false }).limit(50);
+    RECS = r.data || [];
+    var a = await client.from("audio_recordings")
+      .select("id, storage_path, recitation_entry_id, mime_type, byte_size, duration_seconds")
+      .eq("student_id", studentId).is("deleted_at", null).order("created_at", { ascending: false }).limit(50);
+    AUDIOS = a.data || [];
+    renderRecitations(studentId);
+  }
+
+  function renderRecitations(studentId) {
+    var box = el("recBox");
+    if (!box) return;
+    var rows = RECS.map(function (r) {
+      var audio = audioFor(r.id);
+      return '<div class="item" style="flex-direction:column;align-items:stretch;gap:8px">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px">' +
+          '<span>' + surahName(r.surah_from) + ' ' + r.ayah_from + ' → ' + surahName(r.surah_to) + ' ' + r.ayah_to +
+            (r.grade ? ' <span class="pill">' + (GRADE_AR[r.grade] || r.grade) + '</span>' : ' <span class="pill">بدون تقييم</span>') + '</span>' +
+          '<span class="meta">' + (KIND_AR[r.kind] || r.kind) + ' · ' + txt(r.recited_at).slice(0, 10) + '</span>' +
+        '</div>' +
+        (audio ? '<audio controls preload="none" style="width:100%" data-path="' + esc(audio.storage_path) + '"></audio>' : '<span class="meta">من غير تسجيل صوتي</span>') +
+        (r.notes ? '<span class="meta">ملاحظة: ' + esc(r.notes) + '</span>' : '') +
+        '<div class="row">' +
+          '<div><select data-grade="' + r.id + '">' +
+            '<option value="">تقييم…</option>' +
+            ["excellent", "very_good", "good", "needs_work", "repeat"].map(function (g) {
+              return '<option value="' + g + '"' + (r.grade === g ? " selected" : "") + '>' + GRADE_AR[g] + '</option>';
+            }).join("") +
+          '</select></div>' +
+          '<div><input data-note="' + r.id + '" placeholder="ملاحظة الأستاذة" value="' + esc(r.notes) + '" /></div>' +
+          '<div><button class="btn2" data-save="' + r.id + '" type="button">حفظ التقييم</button></div>' +
+        '</div>' +
+        '<div class="fb" id="fb-' + r.id + '"></div>' +
+      '</div>';
+    }).join("");
+
+    box.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0 6px">' +
+        '<b>سجل التسميع (' + RECS.length + ')</b>' +
+        '<button class="btn2" id="recNew" type="button">+ تسميع جديد</button>' +
+      '</div>' +
+      '<div id="recFormBox"></div>' +
+      '<div class="list" id="recList">' + (RECS.length ? rows : '<div class="item"><span class="meta">لسه مفيش تسميعات.</span></div>') + '</div>';
+
+    el("recNew").addEventListener("click", function () { recitationForm(studentId); });
+
+    Array.prototype.forEach.call(box.querySelectorAll("button[data-save]"), function (b) {
+      b.addEventListener("click", async function () {
+        var id = b.getAttribute("data-save");
+        var g = box.querySelector('select[data-grade="' + id + '"]').value;
+        var n = box.querySelector('input[data-note="' + id + '"]').value.trim();
+        var fb = el("fb-" + id);
+        b.disabled = true;
+        var r = await client.from("recitation_entries").update({ grade: g || null, notes: n || null }).eq("id", id);
+        b.disabled = false;
+        if (r.error) { fb.className = "fb show err"; fb.textContent = "مقدرتش أحفظ: " + (r.error.message || "خطأ"); return; }
+        fb.className = "fb show ok"; fb.textContent = "تم حفظ التقييم.";
+        await loadRecitations(studentId);
+      });
+    });
+
+    Array.prototype.forEach.call(box.querySelectorAll("audio[data-path]"), function (au) {
+      (async function () {
+        var p = au.getAttribute("data-path");
+        var s = await client.storage.from("recordings").createSignedUrl(p, 3600);
+        if (s.data && s.data.signedUrl) au.src = s.data.signedUrl;
+      })();
+    });
+  }
+
+  function recitationForm(studentId) {
+    var box = el("recFormBox");
+    var opts = SURAHS.map(function (s) { return '<option value="' + s.number + '">' + s.number + ' — ' + esc(s.name_ar) + '</option>'; }).join("");
+    box.innerHTML =
+      '<form id="recForm">' +
+        '<label for="rcFrom">من سورة</label><select id="rcFrom">' + opts + '</select>' +
+        '<div class="row">' +
+          '<div><label for="rcAyahFrom">من آية</label><input id="rcAyahFrom" type="number" min="1" value="1" dir="ltr" /></div>' +
+          '<div><label for="rcTo">إلى سورة</label><select id="rcTo">' + opts + '</select></div>' +
+        '</div>' +
+        '<div class="row">' +
+          '<div><label for="rcAyahTo">إلى آية</label><input id="rcAyahTo" type="number" min="1" value="1" dir="ltr" /></div>' +
+          '<div><label for="rcKind">النوع</label><select id="rcKind">' +
+            ["new_memorization", "near_review", "far_review", "consolidation", "test"].map(function (k) {
+              return '<option value="' + k + '">' + KIND_AR[k] + '</option>';
+            }).join("") +
+          '</select></div>' +
+        '</div>' +
+        '<label for="rcFile">تسجيل صوتي (اختياري)</label><input id="rcFile" type="file" accept="audio/*" />' +
+        '<label for="rcNotes">ملاحظات</label><textarea id="rcNotes" rows="2"></textarea>' +
+        '<button class="btn2" type="submit">حفظ التسميع</button>' +
+        '<button class="ghost" id="rcCancel" type="button">إلغاء</button>' +
+        '<div class="fb" id="rcFb"></div>' +
+      '</form>';
+
+    el("rcCancel").addEventListener("click", function () { box.innerHTML = ""; });
+
+    el("recForm").addEventListener("submit", async function (ev) {
+      ev.preventDefault();
+      var fb = el("rcFb");
+      var payload = {
+        student_id: studentId,
+        kind: el("rcKind").value,
+        surah_from: parseInt(el("rcFrom").value, 10),
+        ayah_from: parseInt(el("rcAyahFrom").value, 10) || 1,
+        surah_to: parseInt(el("rcTo").value, 10),
+        ayah_to: parseInt(el("rcAyahTo").value, 10) || 1,
+        notes: el("rcNotes").value.trim() || null
+      };
+      var enr = activeEnrollment(studentId);
+      if (enr) payload.circle_id = enr.circle_id;
+      payload.created_by = (await client.auth.getUser()).data.user.id;
+      var btn = ev.target.querySelector("button[type=submit]");
+      btn.disabled = true;
+      fb.className = "fb"; fb.textContent = "بيتحفظ…";
+      var r = await client.from("recitation_entries").insert(payload).select("id");
+      if (r.error) { btn.disabled = false; fb.className = "fb show err"; fb.textContent = "مقدرتش أحفظ التسميع: " + (r.error.message || "خطأ"); return; }
+      var entryId = r.data && r.data[0] ? r.data[0].id : null;
+      var f = el("rcFile").files[0];
+      if (f) {
+        var ext = (f.name.split(".").pop() || "webm").toLowerCase();
+        var path = studentId + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + "." + ext;
+        var up = await client.storage.from("recordings").upload(path, f, { contentType: f.type || "audio/webm", upsert: false });
+        if (up.error) {
+          btn.disabled = false;
+          fb.className = "fb show err";
+          fb.textContent = "التسميع اتحفظ لكن الملف ما اترفعش: " + (up.error.message || "خطأ");
+          await loadRecitations(studentId);
+          return;
+        }
+        var ar = await client.from("audio_recordings").insert({
+          student_id: studentId,
+          circle_id: payload.circle_id || null,
+          recitation_entry_id: entryId,
+          kind: "student_recitation",
+          storage_path: path,
+          mime_type: f.type || "audio/webm",
+          byte_size: f.size,
+          surah_from: payload.surah_from,
+          ayah_from: payload.ayah_from,
+          surah_to: payload.surah_to,
+          ayah_to: payload.ayah_to
+        });
+        if (ar.error) {
+          btn.disabled = false;
+          fb.className = "fb show err";
+          fb.textContent = "الملف اترفع لكن سجله ما اتحفظش: " + (ar.error.message || "خطأ");
+          await loadRecitations(studentId);
+          return;
+        }
+      }
+      btn.disabled = false;
+      box.innerHTML = "";
+      await loadRecitations(studentId);
+      var f2 = el("rcFb");
+      if (f2) { f2.className = "fb show ok"; f2.textContent = "تم حفظ التسميع."; }
+    });
+  }
+
   function openPanel(t) {
     el("panelTitle").textContent = t.title;
     el("panelBody").innerHTML = "";
-    if (t.key === "students") { el("panelText").textContent = "سجّلي طالبة جديدة، أو شوفي المسجّلات."; openStudents(); }
+    if (t.key === "recitation") { openRecitationPanel(); }
+    else if (t.key === "students") { el("panelText").textContent = "سجّلي طالبة جديدة، أو شوفي المسجّلات."; openStudents(); }
     else if (t.key === "circles") { el("panelText").textContent = "اعملي حلقة جديدة، أو شوفي الحلقات."; openCircles(); }
     else {
       el("panelText").textContent = "القسم ده هيتفتح في مرحلة جاية. دلوقتي الحساب والصلاحيات ولوحة التحكم وإضافة الطالبات والحلقات.";
