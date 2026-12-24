@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=Amiri:wght@400;700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&display=swap" rel="stylesheet" />
 <style>
   :root{--bg:#fbf8f1;--ink:#16241f;--primary:#0f6b4f;--primary-d:#0b4c39;--gold:#c9a227;--border:#e3dccb;--muted:#5b6b64;--err:#b42318;--ok:#0f6b4f;--card:#fff}
   *{box-sizing:border-box}
@@ -78,6 +79,10 @@
   }
   .spin{display:inline-block;width:14px;height:14px;border:2px solid rgba(15,107,79,.3);border-top-color:var(--primary);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px;margin-inline-end:6px}
   @keyframes sp{to{transform:rotate(360deg)}}
+  .mushaf{direction:rtl;font-family:"Amiri Quran","Amiri",serif;font-size:23px;line-height:2.1;background:#fffdf6;border:1px solid rgba(15,107,79,.18);border-radius:14px;padding:18px 16px;max-height:62vh;overflow:auto;text-align:justify}
+  .msSurah{text-align:center;font-size:19px;color:var(--primary);border:1px solid rgba(15,107,79,.25);border-radius:10px;margin:12px 0;padding:6px}
+  .msAyah{white-space:normal}
+  .msNum{display:inline-block;min-width:26px;text-align:center;font-size:14px;color:#8a6a2f;border:1px solid rgba(138,106,47,.45);border-radius:50%;padding:0 4px;margin:0 4px;vertical-align:middle}
 </style>
 </head>
 <body>
@@ -147,7 +152,7 @@
       icon: '<circle cx="9" cy="8" r="3"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0"/><path d="M16 11a3 3 0 1 0 0-6"/><path d="M17.5 20a5.5 5.5 0 0 0-3-4.9"/>' },
     { key: "recitation",title: "التسميع",   desc: "سجل التسميع والتقييم",   ready: true,
       icon: '<path d="M12 3v10"/><path d="M8 9v4a4 4 0 0 0 8 0V9"/><path d="M5 20h14"/>' },
-    { key: "mushaf",    title: "المصحف",    desc: "نص عثماني وورد اليوم",    ready: false,
+    { key: "mushaf",    title: "المصحف",    desc: "نص عثماني وصفحات",    ready: true,
       icon: '<path d="M12 6.5C10 5 7.5 4.5 5 4.5V18c2.5 0 5 .5 7 2 2-1.5 4.5-2 7-2V4.5c-2.5 0-5 .5-7 2z"/><path d="M12 6.5V20"/>' },
     { key: "messages",  title: "الرسائل",   desc: "تواصل مع أولياء الأمور",  ready: false,
       icon: '<path d="M4 6h16v10H8l-4 4z"/><path d="M8 10h8"/>' },
@@ -727,10 +732,153 @@
     });
   }
 
+  // ---------- المصحف ----------
+  var SURAHS_PG = [], CUR_PAGE = 1, MARKS = [], MS_CACHE = {};
+  var AR_DIGITS = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
+  function arNum(n) {
+    return String(n).split("").map(function (d) { return AR_DIGITS[parseInt(d, 10)] || d; }).join("");
+  }
+  async function loadSurahPages() {
+    if (SURAHS_PG.length) return;
+    var r = await client.from("quran_surahs").select("number, name_ar, page_start").order("number");
+    SURAHS_PG = r.data || [];
+  }
+
+  async function openMushaf() {
+    el("panelText").textContent = "المصحف: اختاري السورة أو رقم الصفحة، وعلّمي على أي صفحة.";
+    el("panelBody").innerHTML =
+      '<div class="row" style="margin-top:6px">' +
+        '<div><label for="msSurah">السورة</label><select id="msSurah"><option>…</option></select></div>' +
+        '<div><label for="msPage">الصفحة (١–٦٠٤)</label><input id="msPage" type="number" min="1" max="604" dir="ltr" value="1" /></div>' +
+      '</div>' +
+      '<div class="row" style="margin-top:6px">' +
+        '<div><button class="ghost" id="msPrev" type="button">السابقة</button></div>' +
+        '<div><button class="ghost" id="msNext" type="button">التالية</button></div>' +
+        '<div><button class="btn2" id="msMark" type="button">علامة مرجعية</button></div>' +
+      '</div>' +
+      '<div class="fb" id="msFb"></div>' +
+      '<div id="msMarks"></div>' +
+      '<div id="msMeta" class="meta" style="margin:10px 0 4px"></div>' +
+      '<div id="msPageBox" class="mushaf">…</div>';
+
+    await loadSurahPages();
+    var sel = el("msSurah");
+    sel.innerHTML = SURAHS_PG.map(function (s) {
+      return '<option value="' + (s.page_start || 1) + '">' + s.number + " — " + esc(s.name_ar) + '</option>';
+    }).join("");
+
+    el("msSurah").addEventListener("change", function () { goPage(parseInt(this.value, 10)); });
+    el("msPage").addEventListener("change", function () { goPage(parseInt(this.value, 10) || 1); });
+    el("msPrev").addEventListener("click", function () { goPage(CUR_PAGE - 1); });
+    el("msNext").addEventListener("click", function () { goPage(CUR_PAGE + 1); });
+    el("msMark").addEventListener("click", function () { toggleMark(CUR_PAGE); });
+
+    await loadMarks();
+    var last = null;
+    for (var i = 0; i < MARKS.length; i++) { if (MARKS[i].kind === "last_position") last = MARKS[i]; }
+    goPage(last ? last.page : 1);
+  }
+
+  async function loadMarks() {
+    var u = await client.auth.getUser();
+    var uid = u.data && u.data.user ? u.data.user.id : null;
+    if (!uid) { MARKS = []; return; }
+    var r = await client.from("reading_marks").select("id, kind, page").eq("user_id", uid).order("created_at", { ascending: false }).limit(100);
+    MARKS = r.data || [];
+  }
+
+  async function saveLast(page) {
+    var u = await client.auth.getUser();
+    var uid = u.data && u.data.user ? u.data.user.id : null;
+    if (!uid) return;
+    await client.from("reading_marks").delete().eq("user_id", uid).eq("kind", "last_position");
+    await client.from("reading_marks").insert({ user_id: uid, kind: "last_position", page: page });
+  }
+
+  async function toggleMark(page) {
+    var fb = el("msFb");
+    var u = await client.auth.getUser();
+    var uid = u.data && u.data.user ? u.data.user.id : null;
+    if (!uid) return;
+    var existing = null;
+    for (var i = 0; i < MARKS.length; i++) { if (MARKS[i].kind === "bookmark" && MARKS[i].page === page) existing = MARKS[i]; }
+    if (existing) {
+      await client.from("reading_marks").delete().eq("id", existing.id);
+      fb.className = "fb show"; fb.textContent = "اتشالت العلامة من صفحة " + arNum(page) + ".";
+    } else {
+      var r = await client.from("reading_marks").insert({ user_id: uid, kind: "bookmark", page: page });
+      if (r.error) { fb.className = "fb show err"; fb.textContent = "مقدرتش أحفظ العلامة: " + (r.error.message || "خطأ"); return; }
+      fb.className = "fb show ok"; fb.textContent = "اتحطت علامة على صفحة " + arNum(page) + ".";
+    }
+    await loadMarks();
+    renderMarks();
+  }
+
+  function renderMarks() {
+    var box = el("msMarks");
+    if (!box) return;
+    var bm = MARKS.filter(function (m) { return m.kind === "bookmark"; });
+    if (!bm.length) { box.innerHTML = ""; return; }
+    box.innerHTML = '<div class="list">' + bm.map(function (m) {
+      return '<div class="item"><span>علامة · صفحة ' + arNum(m.page) + '</span>' +
+        '<span><button class="ghost" data-go="' + m.page + '" type="button">اذهب</button>' +
+        '<button class="ghost" data-del="' + m.id + '" type="button">حذف</button></span></div>';
+    }).join("") + '</div>';
+    Array.prototype.forEach.call(box.querySelectorAll("button[data-go]"), function (b) {
+      b.addEventListener("click", function () { goPage(parseInt(b.getAttribute("data-go"), 10)); });
+    });
+    Array.prototype.forEach.call(box.querySelectorAll("button[data-del]"), function (b) {
+      b.addEventListener("click", async function () {
+        await client.from("reading_marks").delete().eq("id", b.getAttribute("data-del"));
+        await loadMarks();
+        renderMarks();
+      });
+    });
+  }
+
+  async function goPage(n) {
+    if (n < 1) n = 1;
+    if (n > 604) n = 604;
+    CUR_PAGE = n;
+    var box = el("msPageBox");
+    if (!box) return;
+    var inp = el("msPage"); if (inp) inp.value = n;
+    box.textContent = "بيتحمّل…";
+    var data = MS_CACHE[n];
+    if (!data) {
+      try {
+        var r = await fetch("https://api.alquran.cloud/v1/page/" + n + "/quran-uthmani");
+        var j = await r.json();
+        data = j.data;
+        MS_CACHE[n] = data;
+      } catch (e) {
+        box.textContent = "مقدرتش أحمّل الصفحة. جرّبي تاني.";
+        return;
+      }
+    }
+    if (!data || !data.ayahs) { box.textContent = "الصفحة مش متاحة."; return; }
+    var html = "";
+    var lastSurah = 0;
+    data.ayahs.forEach(function (v) {
+      var sn = v.surah ? v.surah.number : 0;
+      if (sn && sn !== lastSurah) {
+        html += '<div class="msSurah">سورة ' + esc(v.surah.name.replace("سُورَةُ ", "")) + '</div>';
+        lastSurah = sn;
+      }
+      html += '<span class="msAyah">' + esc(v.text.replace("\ufeff", "")) + ' <span class="msNum">' + arNum(v.numberInSurah) + '</span></span> ';
+    });
+    box.innerHTML = html;
+    var meta = el("msMeta");
+    if (meta) meta.textContent = "صفحة " + arNum(n) + " · الجزء " + arNum(data.ayahs[0].juz);
+    renderMarks();
+    saveLast(n);
+  }
+
   function openPanel(t) {
     el("panelTitle").textContent = t.title;
     el("panelBody").innerHTML = "";
-    if (t.key === "recitation") { openRecitationPanel(); }
+    if (t.key === "mushaf") { openMushaf(); }
+    else if (t.key === "recitation") { openRecitationPanel(); }
     else if (t.key === "students") { el("panelText").textContent = "سجّلي طالبة جديدة، أو شوفي المسجّلات."; openStudents(); }
     else if (t.key === "circles") { el("panelText").textContent = "اعملي حلقة جديدة، أو شوفي الحلقات."; openCircles(); }
     else {
