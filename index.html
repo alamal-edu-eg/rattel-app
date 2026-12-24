@@ -566,6 +566,7 @@
   }
   function surahName(n) {
     for (var i = 0; i < SURAHS.length; i++) { if (SURAHS[i].number === n) return SURAHS[i].name_ar; }
+    for (var j = 0; j < SURAHS_PG.length; j++) { if (SURAHS_PG[j].number === n) return SURAHS_PG[j].name_ar; }
     return "سورة " + n;
   }
   function audioFor(entryId) {
@@ -744,7 +745,7 @@
   }
   async function loadSurahPages() {
     if (SURAHS_PG.length) return;
-    var r = await client.from("quran_surahs").select("number, name_ar, page_start").order("number");
+    var r = await client.from("quran_surahs").select("number, name_ar, page_start, ayah_count").order("number");
     SURAHS_PG = r.data || [];
   }
 
