@@ -3,68 +3,107 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>رتّل — تسجيل الدخول</title>
+<title>رتّل — تحفيظ القرآن الكريم</title>
 <meta name="theme-color" content="#0f6b4f" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=Amiri:wght@400;700&display=swap" rel="stylesheet" />
 <style>
-  :root{--bg:#fbf8f1;--ink:#16241f;--primary:#0f6b4f;--gold:#c9a227;--border:#e3dccb;--muted:#5b6b64;--err:#b42318;--ok:#0f6b4f}
+  :root{--bg:#fbf8f1;--ink:#16241f;--primary:#0f6b4f;--primary-d:#0b4c39;--gold:#c9a227;--border:#e3dccb;--muted:#5b6b64;--err:#b42318;--ok:#0f6b4f;--card:#fff}
   *{box-sizing:border-box}
   body{margin:0;min-height:100dvh;background:
       radial-gradient(circle at 15% 0%,rgba(15,107,79,.09),transparent 45%),
       radial-gradient(circle at 85% 100%,rgba(201,162,39,.12),transparent 40%),var(--bg);
-    color:var(--ink);font-family:"Cairo",system-ui,sans-serif;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:24px}
-  .brand{font-family:"Amiri",serif;font-size:44px;font-weight:700;color:var(--primary);margin:0;line-height:1.2}
-  .sub{color:var(--muted);font-size:14px;margin:6px 0 22px}
-  .card{width:100%;max-width:420px;background:#fff;border:1px solid var(--border);border-radius:18px;box-shadow:0 6px 24px rgba(22,36,31,.06);padding:24px}
-  h1{font-size:20px;margin:0 0 4px}
-  .hint{color:var(--muted);font-size:13px;margin:0 0 18px;line-height:1.7}
+    color:var(--ink);font-family:"Cairo",system-ui,sans-serif}
+  .wrap{max-width:520px;margin:0 auto;padding:24px 18px 40px}
+  .brand{font-family:"Amiri",serif;font-size:40px;font-weight:700;color:var(--primary);margin:0;line-height:1.2;text-align:center}
+  .sub{color:var(--muted);font-size:13px;margin:4px 0 0;text-align:center}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:18px;box-shadow:0 6px 24px rgba(22,36,31,.06);padding:22px}
+  h1{font-size:19px;margin:0 0 4px}
+  .hint{color:var(--muted);font-size:13px;margin:0 0 18px;line-height:1.8}
   label{display:block;font-size:13px;font-weight:600;margin:0 0 6px}
   input{width:100%;height:48px;border:1px solid var(--border);border-radius:12px;padding:0 14px;font-family:inherit;font-size:15px;background:#fff;color:var(--ink)}
   input:focus{outline:2px solid rgba(15,107,79,.35);border-color:var(--primary)}
   .field{margin-bottom:14px}
-  button{width:100%;height:50px;border:0;border-radius:12px;background:var(--primary);color:#fbf8f1;font-family:inherit;font-size:16px;font-weight:700;cursor:pointer;margin-top:6px}
-  button:disabled{opacity:.6;cursor:default}
-  .msg{margin-top:16px;padding:12px 14px;border-radius:12px;font-size:14px;line-height:1.7;display:none}
+  button.primary{width:100%;height:50px;border:0;border-radius:12px;background:var(--primary);color:#fbf8f1;font-family:inherit;font-size:16px;font-weight:700;cursor:pointer;margin-top:6px}
+  button.primary:disabled{opacity:.6;cursor:default}
+  .msg{margin-top:14px;padding:12px 14px;border-radius:12px;font-size:14px;line-height:1.7;display:none}
   .msg.show{display:block}
   .msg.err{background:rgba(180,35,24,.08);border:1px solid rgba(180,35,24,.35);color:var(--err)}
   .msg.ok{background:rgba(15,107,79,.08);border:1px solid rgba(15,107,79,.3);color:var(--ok)}
-  .who{margin-top:14px;font-size:14px;line-height:1.9;display:none}
-  .who.show{display:block}
-  .who b{color:var(--primary)}
-  .foot{margin-top:22px;color:var(--muted);font-size:12px;text-align:center;line-height:1.9;max-width:420px}
-  .gold{color:var(--gold)}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px}
+  .who{font-size:13px;color:var(--muted);line-height:1.7}
+  .who b{display:block;font-size:16px;color:var(--ink)}
+  .out{background:#fff;border:1px solid var(--border);color:var(--err);border-radius:10px;padding:8px 12px;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+  .tile{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px 14px;text-align:right;cursor:pointer;font-family:inherit;transition:transform .12s ease,box-shadow .12s ease;min-height:112px;display:flex;flex-direction:column;justify-content:space-between;gap:8px}
+  .tile:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(22,36,31,.08)}
+  .tile .ico{width:38px;height:38px;border-radius:12px;background:rgba(15,107,79,.1);display:flex;align-items:center;justify-content:center}
+  .tile .ico svg{width:20px;height:20px;stroke:var(--primary);fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  .tile .t{font-size:15px;font-weight:700}
+  .tile .d{font-size:12px;color:var(--muted)}
+  .pill{display:inline-block;background:rgba(201,162,39,.16);color:#6b5310;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700}
+  .panel{position:fixed;inset:0;background:rgba(22,36,31,.45);display:none;align-items:flex-end;justify-content:center;z-index:50}
+  .panel.show{display:flex}
+  .sheet{background:#fff;border-radius:20px 20px 0 0;padding:24px;width:100%;max-width:520px}
+  .sheet h2{margin:0 0 6px;font-size:18px}
+  .sheet p{margin:0 0 18px;color:var(--muted);font-size:14px;line-height:1.8}
+  .ghost{width:100%;height:46px;border:1px solid var(--border);background:#fff;border-radius:12px;font-family:inherit;font-size:15px;font-weight:600;cursor:pointer}
+  .foot{margin-top:20px;color:var(--muted);font-size:12px;text-align:center;line-height:1.9}
+  .hide{display:none!important}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid rgba(15,107,79,.3);border-top-color:var(--primary);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px;margin-inline-end:6px}
+  @keyframes sp{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
+<div class="wrap">
   <p class="brand">رتّل</p>
   <p class="sub">منصة تحفيظ القرآن الكريم</p>
 
-  <main class="card">
+  <!-- شاشة الدخول -->
+  <main id="loginView" class="card" style="margin-top:22px">
     <h1>تسجيل الدخول</h1>
-    <p class="hint">ادخل ببريدك وكلمة المرور. الصفحة متصلة مباشرة بقاعدة رتّل، والنتيجة اللي هتشوفها حقيقية من السيرفر.</p>
-
-    <form id="f" novalidate>
+    <p class="hint">ادخل ببريدك وكلمة المرور. الصفحة متصلة مباشرة بقاعدة رتّل.</p>
+    <form id="loginForm" novalidate>
       <div class="field">
         <label for="email">البريد الإلكتروني</label>
-        <input id="email" name="email" type="email" dir="ltr" autocomplete="email" required />
+        <input id="email" type="email" dir="ltr" autocomplete="email" required />
       </div>
       <div class="field">
         <label for="password">كلمة المرور</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" required />
+        <input id="password" type="password" autocomplete="current-password" required />
       </div>
-      <button id="go" type="submit">دخول</button>
+      <button class="primary" id="loginBtn" type="submit">دخول</button>
     </form>
-
-    <div id="msg" class="msg"></div>
-    <div id="who" class="who"></div>
+    <div id="loginMsg" class="msg"></div>
   </main>
 
-  <p class="foot">
-    المرحلة ١: صفحة الدخول فقط. لوحة التحكم والمصحف وغرف التسميع لسه مش منشورة.<br />
-    <span class="gold">رتّل</span> — نسخة تجريبية للمراجعة
-  </p>
+  <!-- لوحة التحكم -->
+  <main id="dashView" class="hide" style="margin-top:18px">
+    <div class="top">
+      <div class="who" id="whoBox"></div>
+      <button class="out" id="logoutBtn" type="button">خروج</button>
+    </div>
+
+    <div class="card" style="padding:18px">
+      <h1 id="greet" style="margin:0 0 4px">أهلًا</h1>
+      <p class="hint" style="margin:0">دي لوحة التحكم. الأقسام المعلّمة بـ<span class="pill">قريبًا</span> هتتفتح في المراحل الجاية.</p>
+      <div id="stats" class="who" style="margin-top:12px"></div>
+    </div>
+
+    <div class="grid" id="tiles"></div>
+
+    <p class="foot">المرحلة ١: الدخول والصلاحيات ولوحة التحكم. المصحف والتسميع والغرف في المراحل ٢–٤.</p>
+  </main>
+</div>
+
+<div class="panel" id="panel">
+  <div class="sheet">
+    <h2 id="panelTitle"></h2>
+    <p id="panelText"></p>
+    <button class="ghost" id="panelClose" type="button">رجوع</button>
+  </div>
+</div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script>
@@ -73,65 +112,152 @@
   var SUPABASE_ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRraXJ1YnJzdXhxd3drcnVqY2JvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgwNjY5NDIsImV4cCI6MjExMzY0Mjk0Mn0.S-YWZrbu_qRg4CdN-DQugTNbttQLl0o8lyKwrQteoa4";
   var client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON);
 
-  var form = document.getElementById("f");
-  var msg = document.getElementById("msg");
-  var who = document.getElementById("who");
-  var btn = document.getElementById("go");
+  var ROLE_AR = { manager: "مديرة", teacher: "معلمة", student: "طالب", parent: "ولي أمر" };
 
-  function show(kind, text) {
-    msg.className = "msg show " + kind;
-    msg.textContent = text;
+  var TILES = [
+    { key: "circles",   title: "الحلقات",   desc: "حلقاتك وطالباتها",        ready: false,
+      icon: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M8 7h7"/>' },
+    { key: "students",  title: "الطالبات",  desc: "الملفات والمستويات",      ready: false,
+      icon: '<circle cx="9" cy="8" r="3"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0"/><path d="M16 11a3 3 0 1 0 0-6"/><path d="M17.5 20a5.5 5.5 0 0 0-3-4.9"/>' },
+    { key: "recitation",title: "التسميع",   desc: "سجل التسميع والتقارير",   ready: false,
+      icon: '<path d="M12 3v10"/><path d="M8 9v4a4 4 0 0 0 8 0V9"/><path d="M5 20h14"/>' },
+    { key: "mushaf",    title: "المصحف",    desc: "نص عثماني وورد اليوم",    ready: false,
+      icon: '<path d="M12 6.5C10 5 7.5 4.5 5 4.5V18c2.5 0 5 .5 7 2 2-1.5 4.5-2 7-2V4.5c-2.5 0-5 .5-7 2z"/><path d="M12 6.5V20"/>' },
+    { key: "messages",  title: "الرسائل",   desc: "تواصل مع أولياء الأمور",  ready: false,
+      icon: '<path d="M4 6h16v10H8l-4 4z"/><path d="M8 10h8"/>' },
+    { key: "reports",   title: "التقارير",  desc: "تقارير أسبوعية وتصدير",   ready: false,
+      icon: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h6"/><path d="M9 16h4"/>' }
+  ];
+
+  var el = function (id) { return document.getElementById(id); };
+  var loginView = el("loginView"), dashView = el("dashView");
+
+  function showLogin() {
+    dashView.classList.add("hide");
+    loginView.classList.remove("hide");
   }
+  function showDash() {
+    loginView.classList.add("hide");
+    dashView.classList.remove("hide");
+  }
+  function setMsg(kind, text) {
+    var m = el("loginMsg");
+    m.className = "msg show " + kind;
+    m.textContent = text;
+  }
+  function clearMsg() { el("loginMsg").className = "msg"; }
 
   var AR = {
     invalid_credentials: "البريد أو كلمة المرور غير صحيحة.",
-    email_not_confirmed: "الحساب موجود لكن البريد لسه مش متأكد.",
+    email_not_confirmed: "الحساب موجود لكن البريد لسه مش متأكد. راجع الإدارة.",
     over_request_rate_limit: "محاولات كثيرة. استنى شوية وجرب تاني.",
-    network: "مش قادر أوصل للسيرفر. اتأكد من النت.",
     empty: "اكتب البريد وكلمة المرور.",
     unknown: "حصل خطأ غير متوقع."
   };
 
-  form.addEventListener("submit", async function (e) {
+  function renderTiles() {
+    var box = el("tiles");
+    box.innerHTML = "";
+    TILES.forEach(function (t) {
+      var b = document.createElement("button");
+      b.className = "tile";
+      b.type = "button";
+      b.innerHTML = '<div class="ico"><svg viewBox="0 0 24 24">' + t.icon + '</svg></div>' +
+        '<div><div class="t">' + t.title + '</div><div class="d">' + t.desc + '</div></div>' +
+        (t.ready ? '' : '<span class="pill">قريبًا</span>');
+      b.addEventListener("click", function () { openPanel(t); });
+      box.appendChild(b);
+    });
+  }
+
+  function openPanel(t) {
+    el("panelTitle").textContent = t.title;
+    el("panelText").textContent = t.ready
+      ? "القسم ده شغال."
+      : "القسم ده هيتفتح في مرحلة جاية. دلوقتي الحساب والصلاحيات ولوحة التحكم بس اللي شغالين.";
+    el("panel").classList.add("show");
+  }
+
+  el("panelClose").addEventListener("click", function () { el("panel").classList.remove("show"); });
+  el("panel").addEventListener("click", function (e) { if (e.target === el("panel")) el("panel").classList.remove("show"); });
+
+  async function loadDashboard(user) {
+    showDash();
+    el("whoBox").innerHTML = '<span id="whoName">…</span><span id="whoRole"></span>';
+
+    var profile = null;
+    try {
+      var p = await client.from("profiles").select("full_name, role").eq("id", user.id).maybeSingle();
+      profile = p.data;
+    } catch (e) {}
+
+    var name = (profile && profile.full_name) || user.email || "مستخدم";
+    var roleKey = (profile && profile.role) || "";
+    var roleAr = ROLE_AR[roleKey] || "—";
+
+    el("whoBox").innerHTML = "<b>" + name + "</b>" + roleAr + " · " + (user.email || "");
+    el("greet").textContent = "أهلًا، " + name;
+
+    var counts = { circles: null, students: null };
+    try {
+      var c1 = await client.from("circles").select("id", { count: "exact", head: true });
+      counts.circles = c1.count;
+      var c2 = await client.from("students").select("id", { count: "exact", head: true });
+      counts.students = c2.count;
+    } catch (e) {}
+
+    el("stats").innerHTML =
+      "الحلقات المتاحة لك: <b style='display:inline;color:var(--primary)'>" + (counts.circles === null ? "—" : counts.circles) + "</b><br />" +
+      "الطالبات المتاحات لك: <b style='display:inline;color:var(--primary)'>" + (counts.students === null ? "—" : counts.students) + "</b>";
+
+    renderTiles();
+  }
+
+  el("loginForm").addEventListener("submit", async function (e) {
     e.preventDefault();
-    who.className = "who";
-    var email = document.getElementById("email").value.trim();
-    var password = document.getElementById("password").value;
+    clearMsg();
+    var email = el("email").value.trim();
+    var password = el("password").value;
+    if (!email || !password) { setMsg("err", AR.empty); return; }
 
-    if (!email || !password) { show("err", AR.empty); return; }
-
-    btn.disabled = true;
-    show("ok", "بنتحقق من بياناتك…");
-
+    el("loginBtn").disabled = true;
+    setMsg("ok", "بنتحقق من بياناتك…");
     try {
       var res = await client.auth.signInWithPassword({ email: email, password: password });
-
       if (res.error) {
         var code = res.error.code || "";
-        var text = AR[code] || (res.error.message && res.error.message.indexOf("Invalid login") > -1 ? AR.invalid_credentials : null) || AR.unknown;
-        show("err", text + " (" + (code || res.error.status || "error") + ")");
+        var text = AR[code] || (/invalid/i.test(res.error.message || "") ? AR.invalid_credentials : AR.unknown);
+        setMsg("err", text);
         return;
       }
-
-      var user = res.data.user;
-      var profile = null;
-      try {
-        var p = await client.from("profiles").select("full_name, role").eq("id", user.id).maybeSingle();
-        profile = p.data;
-      } catch (ignore) {}
-
-      var roles = { manager: "مديرة", teacher: "معلمة", student: "طالب", parent: "ولي أمر" };
-      show("ok", "تم الدخول بنجاح — الجلسة اتفتحت من السيرفر.");
-      who.className = "who show";
-      who.innerHTML = "المستخدم: <b>" + (profile && profile.full_name ? profile.full_name : user.email) + "</b><br />" +
-                      "الدور: <b>" + (profile && profile.role ? (roles[profile.role] || profile.role) : "—") + "</b><br />" +
-                      "معرّف الحساب: <span dir='ltr'>" + user.id.slice(0, 8) + "…</span>";
+      clearMsg();
+      el("password").value = "";
+      await loadDashboard(res.data.user);
     } catch (err) {
-      show("err", AR.network);
+      setMsg("err", AR.unknown);
     } finally {
-      btn.disabled = false;
+      el("loginBtn").disabled = false;
     }
   });
+
+  el("logoutBtn").addEventListener("click", async function () {
+    await client.auth.signOut();
+    el("email").value = "";
+    el("password").value = "";
+    clearMsg();
+    showLogin();
+  });
+
+  (async function init() {
+    try {
+      var s = await client.auth.getSession();
+      if (s.data && s.data.session && s.data.session.user) {
+        await loadDashboard(s.data.session.user);
+        return;
+      }
+    } catch (e) {}
+    showLogin();
+  })();
 })();
 </script>
 </body>
