@@ -198,25 +198,108 @@
   }
 
 
-  // ---------- إضافة طالبة ----------
+  // ---------- بيانات مشتركة ----------
+  var STUDENTS = [], CIRCLES = [], ENROLL = [];
+  var STATUS_AR = { active: "مفعّلة", paused: "موقوفة", graduated: "متخرجة", withdrawn: "منسحبة" };
+
+  async function loadData() {
+    var s = await client.from("students").select("id, full_name, level, status, guardian_phone, birth_date, gender, notes").order("created_at", { ascending: false }).limit(200);
+    STUDENTS = s.data || [];
+    var c = await client.from("circles").select("id, name, level, capacity, is_active, description").order("created_at", { ascending: false }).limit(200);
+    CIRCLES = c.data || [];
+    var e = await client.from("circle_enrollments").select("id, circle_id, student_id, status").limit(1000);
+    ENROLL = e.data || [];
+  }
+  function activeEnrollment(studentId) {
+    for (var i = 0; i < ENROLL.length; i++) {
+      if (ENROLL[i].student_id === studentId && ENROLL[i].status === "active") return ENROLL[i];
+    }
+    return null;
+  }
+  function circleById(id) {
+    for (var i = 0; i < CIRCLES.length; i++) { if (CIRCLES[i].id === id) return CIRCLES[i]; }
+    return null;
+  }
+  function studentById(id) {
+    for (var i = 0; i < STUDENTS.length; i++) { if (STUDENTS[i].id === id) return STUDENTS[i]; }
+    return null;
+  }
+  function circleNameOf(studentId) {
+    var e = activeEnrollment(studentId);
+    if (!e) return "بدون حلقة";
+    var c = circleById(e.circle_id);
+    return c ? c.name : "بدون حلقة";
+  }
+  function txt(v) { return (v === null || v === undefined) ? "" : String(v); }
+  function esc(v) {
+    return txt(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function badge(s) {
+    return s === "active" ? "" : ' <span class="pill">' + (STATUS_AR[s] || s) + '</span>';
+  }
+  function bindRows(box, fn) {
+    Array.prototype.forEach.call(box.querySelectorAll(".rowbtn"), function (b) {
+      b.addEventListener("click", function () { fn(b.getAttribute("data-id")); });
+    });
+  }
+
+  // ---------- الطالبات ----------
   async function openStudents() {
-    var body = el("panelBody");
-    body.innerHTML =
+    el("panelText").textContent = "قايمة الطالبات: اضغطي على أي طالبة تفتح ملفها وتعدّلي بياناتها.";
+    el("panelBody").innerHTML =
+      '<button class="btn2" id="stNew" type="button">+ طالبة جديدة</button>' +
+      '<div id="stFormBox"></div>' +
+      '<div class="list" id="stList">…</div>';
+    el("stNew").addEventListener("click", function () { studentForm(null); });
+    await loadData();
+    renderStudentList();
+  }
+
+  function renderStudentList() {
+    var box = el("stList");
+    if (!box) return;
+    if (!STUDENTS.length) {
+      box.innerHTML = '<div class="item"><span class="meta">لسه مفيش طالبات مسجلين.</span></div>';
+      return;
+    }
+    box.innerHTML = STUDENTS.map(function (s) {
+      return '<button class="item rowbtn" data-id="' + s.id + '" type="button">' +
+        '<span>' + esc(s.full_name) + badge(s.status) + '</span>' +
+        '<span class="meta">' + esc(circleNameOf(s.id)) + (s.level ? " · مستوى " + s.level : "") + '</span>' +
+        '</button>';
+    }).join("");
+    bindRows(box, studentProfile);
+  }
+
+  function studentForm(s) {
+    var box = el("stFormBox");
+    var isNew = !s;
+    box.innerHTML =
       '<form id="stForm">' +
         '<label for="stName">اسم الطالبة *</label>' +
-        '<input id="stName" required />' +
+        '<input id="stName" required value="' + esc(s && s.full_name) + '" />' +
         '<div class="row">' +
-          '<div><label for="stBirth">تاريخ الميلاد</label><input id="stBirth" type="date" dir="ltr" /></div>' +
-          '<div><label for="stLevel">المستوى (١–١٢)</label><input id="stLevel" type="number" min="1" max="12" dir="ltr" /></div>' +
+          '<div><label for="stBirth">تاريخ الميلاد</label><input id="stBirth" type="date" dir="ltr" value="' + esc(s && s.birth_date) + '" /></div>' +
+          '<div><label for="stLevel">المستوى (١–١٢)</label><input id="stLevel" type="number" min="1" max="12" dir="ltr" value="' + esc(s && s.level) + '" /></div>' +
         '</div>' +
         '<div class="row">' +
-          '<div><label for="stGender">النوع</label><select id="stGender"><option value="">—</option><option value="female">أنثى</option><option value="male">ذكر</option></select></div>' +
-          '<div><label for="stPhone">هاتف ولي الأمر</label><input id="stPhone" dir="ltr" /></div>' +
+          '<div><label for="stGender">النوع</label><select id="stGender">' +
+            '<option value="">—</option>' +
+            '<option value="female"' + (s && s.gender === "female" ? " selected" : "") + '>أنثى</option>' +
+            '<option value="male"' + (s && s.gender === "male" ? " selected" : "") + '>ذكر</option>' +
+          '</select></div>' +
+          '<div><label for="stPhone">هاتف ولي الأمر</label><input id="stPhone" dir="ltr" value="' + esc(s && s.guardian_phone) + '" /></div>' +
         '</div>' +
-        '<button class="btn2" type="submit">إضافة الطالبة</button>' +
+        '<label for="stNotes">ملاحظات</label><textarea id="stNotes" rows="2">' + esc(s && s.notes) + '</textarea>' +
+        '<button class="btn2" type="submit">' + (isNew ? "إضافة الطالبة" : "حفظ التعديلات") + '</button>' +
+        '<button class="ghost" id="stCancel" type="button">إلغاء</button>' +
         '<div class="fb" id="stFb"></div>' +
-      '</form>' +
-      '<div class="list" id="stList">…</div>';
+      '</form>';
+
+    el("stCancel").addEventListener("click", function () {
+      box.innerHTML = "";
+      if (!isNew) { studentProfile(s.id); }
+    });
 
     el("stForm").addEventListener("submit", async function (ev) {
       ev.preventDefault();
@@ -229,55 +312,121 @@
         birth_date: el("stBirth").value || null,
         level: (level >= 1 && level <= 12) ? level : null,
         gender: el("stGender").value || null,
-        guardian_phone: el("stPhone").value.trim() || null
+        guardian_phone: el("stPhone").value.trim() || null,
+        notes: el("stNotes").value.trim() || null
       };
-      var btn = ev.target.querySelector("button");
-      btn.disabled = true; fb.className = "fb";
-      var r = await client.from("students").insert(payload).select("id, full_name");
-      btn.disabled = false;
-      if (r.error) {
-        fb.className = "fb show err";
-        fb.textContent = "مقدرتش أضيف: " + (r.error.message || "خطأ غير معروف");
-        return;
+      var btn = ev.target.querySelector("button[type=submit]");
+      btn.disabled = true;
+      fb.className = "fb";
+      var r;
+      if (isNew) {
+        payload.created_by = (await client.auth.getUser()).data.user.id;
+        r = await client.from("students").insert(payload);
+      } else {
+        r = await client.from("students").update(payload).eq("id", s.id);
       }
-      fb.className = "fb show ok";
-      fb.textContent = "تمت إضافة «" + name + "».";
-      el("stName").value = ""; el("stBirth").value = ""; el("stLevel").value = "";
-      el("stGender").value = ""; el("stPhone").value = "";
-      await loadStudents();
+      btn.disabled = false;
+      if (r.error) { fb.className = "fb show err"; fb.textContent = "مقدرتش أحفظ: " + (r.error.message || "خطأ"); return; }
+      await loadData();
       await refreshCounts();
+      if (isNew) { el("stFormBox").innerHTML = ""; renderStudentList(); }
+      else { studentProfile(s.id); }
+      var f2 = el("stFb");
+      if (f2) { f2.className = "fb show ok"; f2.textContent = isNew ? "تمت الإضافة." : "تم الحفظ."; }
     });
-
-    await loadStudents();
   }
 
-  async function loadStudents() {
-    var box = el("stList");
-    if (!box) return;
-    var r = await client.from("students").select("id, full_name, level, status").order("created_at", { ascending: false }).limit(50);
-    if (r.error) { box.textContent = "مقدرتش أقرأ القائمة: " + r.error.message; return; }
-    if (!r.data || r.data.length === 0) { box.innerHTML = '<div class="item"><span class="meta">لسه مفيش طالبات مسجلين.</span></div>'; return; }
-    box.innerHTML = r.data.map(function (s) {
-      return '<div class="item"><span>' + s.full_name + '</span><span class="meta">' +
-        (s.level ? ("المستوى " + s.level) : "بلا مستوى") + '</span></div>';
-    }).join("");
+  async function studentProfile(id) {
+    var s = studentById(id);
+    if (!s) { await loadData(); s = studentById(id); }
+    if (!s) return;
+    var enr = activeEnrollment(s.id);
+    var circle = enr ? circleById(enr.circle_id) : null;
+    el("panelText").textContent = "ملف الطالبة";
+    el("panelBody").innerHTML =
+      '<div class="who" style="margin-bottom:10px"><b>' + esc(s.full_name) + '</b>' + (STATUS_AR[s.status] || s.status) +
+        ' · ' + (circle ? esc(circle.name) : "بدون حلقة") + '</div>' +
+      '<div id="stFormBox"></div>' +
+      '<div class="row" style="margin-top:8px">' +
+        '<button class="btn2" id="stEdit" type="button">تعديل البيانات</button>' +
+        '<button class="ghost" id="stToggle" type="button">' + (s.status === "active" ? "تعطيل الطالبة" : "تفعيل الطالبة") + '</button>' +
+      '</div>' +
+      '<div class="fb" id="stFb"></div>' +
+      '<div class="list" id="stInfo">' +
+        '<div class="item"><span>الحلقة</span><span class="meta">' + (circle ? esc(circle.name) : "بدون حلقة") + '</span></div>' +
+        '<div class="item"><span>المستوى</span><span class="meta">' + (s.level ? s.level : "—") + '</span></div>' +
+        '<div class="item"><span>هاتف ولي الأمر</span><span class="meta">' + (s.guardian_phone ? esc(s.guardian_phone) : "—") + '</span></div>' +
+        '<div class="item"><span>تاريخ الميلاد</span><span class="meta">' + (s.birth_date ? esc(s.birth_date) : "—") + '</span></div>' +
+        '<div class="item"><span>ملاحظات</span><span class="meta">' + (s.notes ? esc(s.notes) : "—") + '</span></div>' +
+      '</div>' +
+      '<button class="ghost" id="stBack" type="button">رجوع للقايمة</button>';
+
+    el("stEdit").addEventListener("click", function () { studentForm(s); });
+    el("stBack").addEventListener("click", function () { openStudents(); });
+    el("stToggle").addEventListener("click", async function () {
+      var fb = el("stFb");
+      var next = s.status === "active" ? "paused" : "active";
+      var r = await client.from("students").update({ status: next }).eq("id", s.id);
+      if (r.error) { fb.className = "fb show err"; fb.textContent = "مقدرتش أعدّل الحالة: " + (r.error.message || "خطأ"); return; }
+      await loadData();
+      studentProfile(s.id);
+      var f2 = el("stFb");
+      if (f2) { f2.className = "fb show ok"; f2.textContent = next === "active" ? "تم التفعيل." : "تم التعطيل."; }
+    });
   }
 
-  // ---------- إضافة حلقة ----------
+  // ---------- الحلقات ----------
   async function openCircles() {
-    var body = el("panelBody");
-    body.innerHTML =
+    el("panelText").textContent = "الحلقات: اضغطي على أي حلقة تشوفي طالباتها وتعدّليها.";
+    el("panelBody").innerHTML =
+      '<button class="btn2" id="ciNew" type="button">+ حلقة جديدة</button>' +
+      '<div id="ciFormBox"></div>' +
+      '<div class="list" id="ciList">…</div>';
+    el("ciNew").addEventListener("click", function () { circleForm(null); });
+    await loadData();
+    renderCircleList();
+  }
+
+  function circleStudents(circleId) {
+    var ids = ENROLL.filter(function (e) { return e.circle_id === circleId && e.status === "active"; }).map(function (e) { return e.student_id; });
+    return STUDENTS.filter(function (s) { return ids.indexOf(s.id) >= 0; });
+  }
+
+  function renderCircleList() {
+    var box = el("ciList");
+    if (!box) return;
+    if (!CIRCLES.length) { box.innerHTML = '<div class="item"><span class="meta">لسه مفيش حلقات.</span></div>'; return; }
+    box.innerHTML = CIRCLES.map(function (c) {
+      var n = circleStudents(c.id).length;
+      return '<button class="item rowbtn" data-id="' + c.id + '" type="button">' +
+        '<span>' + esc(c.name) + (c.is_active ? "" : ' <span class="pill">مقفولة</span>') + '</span>' +
+        '<span class="meta">' + n + ' طالبة' + (c.level ? " · مستوى " + c.level : "") + (c.capacity ? " · سعة " + c.capacity : "") + '</span>' +
+        '</button>';
+    }).join("");
+    bindRows(box, circleDetail);
+  }
+
+  function circleForm(c) {
+    var box = el("ciFormBox");
+    var isNew = !c;
+    box.innerHTML =
       '<form id="ciForm">' +
         '<label for="ciName">اسم الحلقة *</label>' +
-        '<input id="ciName" required />' +
+        '<input id="ciName" required value="' + esc(c && c.name) + '" />' +
         '<div class="row">' +
-          '<div><label for="ciLevel">المستوى</label><input id="ciLevel" type="number" min="1" max="12" dir="ltr" /></div>' +
-          '<div><label for="ciCap">السعة</label><input id="ciCap" type="number" min="1" max="200" dir="ltr" /></div>' +
+          '<div><label for="ciLevel">المستوى</label><input id="ciLevel" type="number" min="1" max="12" dir="ltr" value="' + esc(c && c.level) + '" /></div>' +
+          '<div><label for="ciCap">السعة</label><input id="ciCap" type="number" min="1" max="200" dir="ltr" value="' + esc(c && c.capacity) + '" /></div>' +
         '</div>' +
-        '<button class="btn2" type="submit">إنشاء الحلقة</button>' +
+        '<label for="ciDesc">وصف</label><textarea id="ciDesc" rows="2">' + esc(c && c.description) + '</textarea>' +
+        '<button class="btn2" type="submit">' + (isNew ? "إنشاء الحلقة" : "حفظ التعديلات") + '</button>' +
+        '<button class="ghost" id="ciCancel" type="button">إلغاء</button>' +
         '<div class="fb" id="ciFb"></div>' +
-      '</form>' +
-      '<div class="list" id="ciList">…</div>';
+      '</form>';
+
+    el("ciCancel").addEventListener("click", function () {
+      box.innerHTML = "";
+      if (!isNew) { circleDetail(c.id); }
+    });
 
     el("ciForm").addEventListener("submit", async function (ev) {
       ev.preventDefault();
@@ -286,42 +435,97 @@
       if (name.length < 2) { fb.className = "fb show err"; fb.textContent = "اكتبي اسم الحلقة (حرفين على الأقل)."; return; }
       var lvl = parseInt(el("ciLevel").value, 10);
       var cap = parseInt(el("ciCap").value, 10);
-      var s = await client.auth.getUser();
-      var uid = s.data && s.data.user ? s.data.user.id : null;
-      var btn = ev.target.querySelector("button");
-      btn.disabled = true; fb.className = "fb";
-      var r = await client.from("circles").insert({
+      var payload = {
         name: name,
         level: (lvl >= 1 && lvl <= 12) ? lvl : null,
         capacity: (cap >= 1 && cap <= 200) ? cap : null,
-        created_by: uid
-      }).select("id");
-      btn.disabled = false;
-      if (r.error) {
-        fb.className = "fb show err";
-        fb.textContent = "مقدرتش أنشئ: " + (r.error.message || "خطأ غير معروف");
-        return;
+        description: el("ciDesc").value.trim() || null
+      };
+      var btn = ev.target.querySelector("button[type=submit]");
+      btn.disabled = true;
+      fb.className = "fb";
+      var r;
+      if (isNew) {
+        payload.created_by = (await client.auth.getUser()).data.user.id;
+        r = await client.from("circles").insert(payload);
+      } else {
+        r = await client.from("circles").update(payload).eq("id", c.id);
       }
-      fb.className = "fb show ok";
-      fb.textContent = "تم إنشاء «" + name + "».";
-      el("ciName").value = ""; el("ciLevel").value = ""; el("ciCap").value = "";
-      await loadCircles();
+      btn.disabled = false;
+      if (r.error) { fb.className = "fb show err"; fb.textContent = "مقدرتش أحفظ: " + (r.error.message || "خطأ"); return; }
+      await loadData();
       await refreshCounts();
+      if (isNew) { el("ciFormBox").innerHTML = ""; renderCircleList(); }
+      else { circleDetail(c.id); }
+      var f2 = el("ciFb");
+      if (f2) { f2.className = "fb show ok"; f2.textContent = isNew ? "تم إنشاء الحلقة." : "تم الحفظ."; }
     });
-
-    await loadCircles();
   }
 
-  async function loadCircles() {
-    var box = el("ciList");
-    if (!box) return;
-    var r = await client.from("circles").select("id, name, level, capacity").order("created_at", { ascending: false }).limit(50);
-    if (r.error) { box.textContent = "مقدرتش أقرأ القائمة: " + r.error.message; return; }
-    if (!r.data || r.data.length === 0) { box.innerHTML = '<div class="item"><span class="meta">لسه مفيش حلقات.</span></div>'; return; }
-    box.innerHTML = r.data.map(function (c) {
-      return '<div class="item"><span>' + c.name + '</span><span class="meta">' +
-        (c.level ? ("المستوى " + c.level) : "—") + (c.capacity ? (" · سعة " + c.capacity) : "") + '</span></div>';
-    }).join("");
+  async function circleDetail(id) {
+    var c = circleById(id);
+    if (!c) { await loadData(); c = circleById(id); }
+    if (!c) return;
+    var members = circleStudents(c.id);
+    var inside = members.map(function (s) { return s.id; });
+    var outside = STUDENTS.filter(function (s) { return inside.indexOf(s.id) < 0; });
+    el("panelText").textContent = "تفاصيل الحلقة";
+    el("panelBody").innerHTML =
+      '<div class="who" style="margin-bottom:10px"><b>' + esc(c.name) + '</b>' +
+        (c.is_active ? "مفتوحة" : "مقفولة") + ' · ' + members.length + ' طالبة</div>' +
+      '<div id="ciFormBox"></div>' +
+      '<div class="row" style="margin-top:8px">' +
+        '<button class="btn2" id="ciEdit" type="button">تعديل الحلقة</button>' +
+        '<button class="ghost" id="ciToggle" type="button">' + (c.is_active ? "قفل الحلقة" : "فتح الحلقة") + '</button>' +
+      '</div>' +
+      '<div class="fb" id="ciFb"></div>' +
+      '<label>ضم طالبة للحلقة</label>' +
+      '<div class="row">' +
+        '<div><select id="ciPick">' + (outside.length ? outside.map(function (s) { return '<option value="' + s.id + '">' + esc(s.full_name) + '</option>'; }).join("") : '<option value="">مفيش طالبات متاحين</option>') + '</select></div>' +
+        '<div><button class="btn2" id="ciAdd" type="button">ضم</button></div>' +
+      '</div>' +
+      '<div class="list" id="ciMembers">' +
+        (members.length ? members.map(function (s) {
+          return '<div class="item"><span>' + esc(s.full_name) + badge(s.status) + '</span>' +
+            '<button class="ghost" data-sid="' + s.id + '" type="button">شيل</button></div>';
+        }).join("") : '<div class="item"><span class="meta">مفيش طالبات في الحلقة.</span></div>') +
+      '</div>' +
+      '<button class="ghost" id="ciBack" type="button">رجوع للحلقات</button>';
+
+    el("ciBack").addEventListener("click", function () { openCircles(); });
+    el("ciEdit").addEventListener("click", function () { circleForm(c); });
+    el("ciToggle").addEventListener("click", async function () {
+      var fb = el("ciFb");
+      var r = await client.from("circles").update({ is_active: !c.is_active }).eq("id", c.id);
+      if (r.error) { fb.className = "fb show err"; fb.textContent = "مقدرتش أعدّل: " + (r.error.message || "خطأ"); return; }
+      await loadData();
+      circleDetail(c.id);
+    });
+    el("ciAdd").addEventListener("click", async function () {
+      var fb = el("ciFb");
+      var sid = el("ciPick").value;
+      if (!sid) return;
+      var r = await client.from("circle_enrollments").insert({ circle_id: c.id, student_id: sid });
+      if (r.error) { fb.className = "fb show err"; fb.textContent = "مقدرتش أضم: " + (r.error.message || "خطأ"); return; }
+      await loadData();
+      circleDetail(c.id);
+      var f2 = el("ciFb");
+      if (f2) { f2.className = "fb show ok"; f2.textContent = "تم الضم."; }
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#ciMembers button[data-sid]"), function (b) {
+      b.addEventListener("click", async function () {
+        var sid = b.getAttribute("data-sid");
+        var enr = activeEnrollment(sid);
+        var fb = el("ciFb");
+        if (!enr) return;
+        var r = await client.from("circle_enrollments").update({ status: "left", left_at: new Date().toISOString().slice(0, 10) }).eq("id", enr.id);
+        if (r.error) { fb.className = "fb show err"; fb.textContent = "مقدرتش أشيل: " + (r.error.message || "خطأ"); return; }
+        await loadData();
+        circleDetail(c.id);
+        var f2 = el("ciFb");
+        if (f2) { f2.className = "fb show ok"; f2.textContent = "تم الشيل من الحلقة."; }
+      });
+    });
   }
 
   function openPanel(t) {
