@@ -804,6 +804,7 @@
       this.textContent = HIDE_WORDS ? "إظهار الكلمات" : "إخفاء الكلمات";
     });
 
+    await loadData();
     await loadMarks();
     await loadWards();
     var last = null;
