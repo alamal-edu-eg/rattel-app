@@ -87,6 +87,10 @@
   .stat{flex:1;border:1px solid rgba(15,107,79,.2);border-radius:12px;padding:10px;text-align:center}
   .stat b{display:block;font-size:20px;color:var(--primary)}
   .stat span{font-size:12px;color:var(--muted)}
+  .hidewords .msAyah{filter:blur(5px)}
+  .hidewords .msAyah:hover{filter:none}
+  .msAyah{cursor:pointer}
+  .msAyah:hover{background:rgba(15,107,79,.07)}
 </style>
 </head>
 <body>
@@ -737,8 +741,9 @@
     });
   }
 
-  // ---------- المصحف ----------
-  var SURAHS_PG = [], CUR_PAGE = 1, MARKS = [], MS_CACHE = {};
+  // ---------- المصحف وورد اليوم ----------
+  var SURAHS_PG = [], CUR_PAGE = 1, MARKS = [], MS_CACHE = {}, CUR_AYAHS = [];
+  var WARDS = [], HIDE_WORDS = false, REPEAT_N = 1, AUDIO_EL = null, AUDIO_QUEUE = 0;
   var AR_DIGITS = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
   function arNum(n) {
     return String(n).split("").map(function (d) { return AR_DIGITS[parseInt(d, 10)] || d; }).join("");
@@ -748,9 +753,14 @@
     var r = await client.from("quran_surahs").select("number, name_ar, page_start, ayah_count").order("number");
     SURAHS_PG = r.data || [];
   }
+  function surahNameOf(n) {
+    for (var i = 0; i < SURAHS_PG.length; i++) { if (SURAHS_PG[i].number === n) return SURAHS_PG[i].name_ar; }
+    for (var j = 0; j < SURAHS.length; j++) { if (SURAHS[j].number === n) return SURAHS[j].name_ar; }
+    return "سورة " + n;
+  }
 
   async function openMushaf() {
-    el("panelText").textContent = "المصحف: اختاري السورة أو رقم الصفحة، وعلّمي على أي صفحة.";
+    el("panelText").textContent = "المصحف: اختاري السورة أو الصفحة، اضغطي على أي آية للتفسير والتشغيل، أو خدي وردك النهاردة.";
     el("panelBody").innerHTML =
       '<div class="row" style="margin-top:6px">' +
         '<div><label for="msSurah">السورة</label><select id="msSurah"><option>…</option></select></div>' +
@@ -761,10 +771,19 @@
         '<div><button class="ghost" id="msNext" type="button">التالية</button></div>' +
         '<div><button class="btn2" id="msMark" type="button">علامة مرجعية</button></div>' +
       '</div>' +
+      '<div class="row" style="margin-top:6px">' +
+        '<div><input id="msSearch" placeholder="ابحثي في القرآن…" /></div>' +
+        '<div><button class="ghost" id="msSearchBtn" type="button">بحث</button></div>' +
+        '<div><button class="ghost" id="msHide" type="button">إخفاء الكلمات</button></div>' +
+      '</div>' +
+      '<div id="msSearchOut"></div>' +
       '<div class="fb" id="msFb"></div>' +
+      '<div id="msWardBox"></div>' +
       '<div id="msMarks"></div>' +
       '<div id="msMeta" class="meta" style="margin:10px 0 4px"></div>' +
-      '<div id="msPageBox" class="mushaf">…</div>';
+      '<div id="msPageBox" class="mushaf">…</div>' +
+      '<div id="msAyahBox"></div>' +
+      '<audio id="msAudio" style="display:none"></audio>';
 
     await loadSurahPages();
     var sel = el("msSurah");
@@ -777,11 +796,122 @@
     el("msPrev").addEventListener("click", function () { goPage(CUR_PAGE - 1); });
     el("msNext").addEventListener("click", function () { goPage(CUR_PAGE + 1); });
     el("msMark").addEventListener("click", function () { toggleMark(CUR_PAGE); });
+    el("msSearchBtn").addEventListener("click", function () { doSearch(el("msSearch").value.trim()); });
+    el("msSearch").addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); doSearch(this.value.trim()); } });
+    el("msHide").addEventListener("click", function () {
+      HIDE_WORDS = !HIDE_WORDS;
+      el("msPageBox").classList.toggle("hidewords", HIDE_WORDS);
+      this.textContent = HIDE_WORDS ? "إظهار الكلمات" : "إخفاء الكلمات";
+    });
 
     await loadMarks();
+    await loadWards();
     var last = null;
     for (var i = 0; i < MARKS.length; i++) { if (MARKS[i].kind === "last_position") last = MARKS[i]; }
     goPage(last ? last.page : 1);
+  }
+
+  async function doSearch(q) {
+    var out = el("msSearchOut");
+    if (!q || q.length < 2) { out.innerHTML = ""; return; }
+    out.innerHTML = '<div class="meta">بيدوّر…</div>';
+    try {
+      var r = await fetch("https://api.alquran.cloud/v1/search/" + encodeURIComponent(q) + "/all/ar");
+      var j = await r.json();
+      var ms = (j.data && j.data.matches) || [];
+      if (!ms.length) { out.innerHTML = '<div class="meta">مفيش نتائج.</div>'; return; }
+      out.innerHTML = '<div class="list">' + ms.slice(0, 15).map(function (m) {
+        var s = m.surah ? m.surah.number : 0;
+        return '<button class="item rowbtn" type="button" data-goto="' + s + ":" + m.numberInSurah + '">' +
+          '<span>' + esc(m.text).slice(0, 60) + '</span>' +
+          '<span class="meta">' + esc(m.surah ? m.surah.name : "") + " " + arNum(m.numberInSurah) + '</span></button>';
+      }).join("") + '</div>';
+      Array.prototype.forEach.call(out.querySelectorAll("button[data-goto]"), function (b) {
+        b.addEventListener("click", async function () {
+          var p = b.getAttribute("data-goto").split(":");
+          var rr = await fetch("https://api.alquran.cloud/v1/ayah/" + p[0] + ":" + p[1] + "/quran-uthmani");
+          var jj = await rr.json();
+          if (jj.data && jj.data.page) { goPage(jj.data.page); el("msSearchOut").innerHTML = ""; }
+        });
+      });
+    } catch (e) { out.innerHTML = '<div class="meta">البحث مش متاح دلوقتي.</div>'; }
+  }
+
+  async function loadWards() {
+    var today = new Date().toISOString().slice(0, 10);
+    var r = await client.from("daily_assignments")
+      .select("id, student_id, due_date, kind, surah_from, ayah_from, surah_to, ayah_to, target_minutes, status, note")
+      .eq("due_date", today).order("created_at", { ascending: false }).limit(50);
+    WARDS = r.data || [];
+    renderWards();
+  }
+
+  function renderWards() {
+    var box = el("msWardBox");
+    if (!box) return;
+    var rows = WARDS.map(function (w) {
+      var st = STUDENTS.filter(function (s) { return s.id === w.student_id; })[0];
+      var range = w.surah_from ? (surahNameOf(w.surah_from) + " " + arNum(w.ayah_from) + " → " + surahNameOf(w.surah_to) + " " + arNum(w.ayah_to)) : "بدون نطاق";
+      return '<div class="item"><span>' + (st ? esc(st.full_name) : "طالبة") + ' · ' + range + '</span>' +
+        '<span class="meta">' + arNum(w.target_minutes) + ' دقيقة · ' + (w.status === "completed" ? "تم" : "لسه") +
+        ' <button class="ghost" data-ward="' + w.id + '" type="button">' + (w.status === "completed" ? "إلغاء" : "تم") + '</button></span></div>';
+    }).join("");
+    box.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0 6px">' +
+        '<b>ورد اليوم (' + arNum(WARDS.length) + ')</b>' +
+        '<button class="btn2" id="wardNew" type="button">+ ورد جديد</button>' +
+      '</div>' +
+      '<div id="wardFormBox"></div>' +
+      '<div class="list">' + (WARDS.length ? rows : '<div class="item"><span class="meta">مفيش ورد النهاردة.</span></div>') + '</div>';
+    el("wardNew").addEventListener("click", wardForm);
+    Array.prototype.forEach.call(box.querySelectorAll("button[data-ward]"), function (b) {
+      b.addEventListener("click", async function () {
+        var id = b.getAttribute("data-ward");
+        var w = WARDS.filter(function (x) { return x.id === id; })[0];
+        var done = w.status !== "completed";
+        await client.from("daily_assignments").update({ status: done ? "completed" : "pending", completed_at: done ? new Date().toISOString() : null }).eq("id", id);
+        await loadWards();
+      });
+    });
+  }
+
+  function wardForm() {
+    var box = el("wardFormBox");
+    var opts = SURAHS_PG.map(function (s) { return '<option value="' + s.number + '">' + s.number + " — " + esc(s.name_ar) + '</option>'; }).join("");
+    box.innerHTML =
+      '<form id="wardForm">' +
+        '<label for="wdStudent">الطالبة</label><select id="wdStudent">' +
+          STUDENTS.map(function (s) { return '<option value="' + s.id + '">' + esc(s.full_name) + '</option>'; }).join("") +
+        '</select>' +
+        '<div class="row"><div><label for="wdFrom">من سورة</label><select id="wdFrom">' + opts + '</select></div>' +
+        '<div><label for="wdAyahFrom">من آية</label><input id="wdAyahFrom" type="number" min="1" value="1" dir="ltr" /></div></div>' +
+        '<div class="row"><div><label for="wdTo">إلى سورة</label><select id="wdTo">' + opts + '</select></div>' +
+        '<div><label for="wdAyahTo">إلى آية</label><input id="wdAyahTo" type="number" min="1" value="5" dir="ltr" /></div></div>' +
+        '<label for="wdMin">دقايق الورد</label><input id="wdMin" type="number" min="1" max="120" value="10" dir="ltr" />' +
+        '<button class="btn2" type="submit">حفظ الورد</button>' +
+        '<button class="ghost" id="wdCancel" type="button">إلغاء</button>' +
+        '<div class="fb" id="wdFb"></div>' +
+      '</form>';
+    el("wdCancel").addEventListener("click", function () { box.innerHTML = ""; });
+    el("wardForm").addEventListener("submit", async function (ev) {
+      ev.preventDefault();
+      var fb = el("wdFb");
+      var payload = {
+        student_id: el("wdStudent").value,
+        due_date: new Date().toISOString().slice(0, 10),
+        kind: "memorization",
+        surah_from: parseInt(el("wdFrom").value, 10),
+        ayah_from: parseInt(el("wdAyahFrom").value, 10) || 1,
+        surah_to: parseInt(el("wdTo").value, 10),
+        ayah_to: parseInt(el("wdAyahTo").value, 10) || 1,
+        target_minutes: parseInt(el("wdMin").value, 10) || 10
+      };
+      payload.assigned_by = (await client.auth.getUser()).data.user.id;
+      var r = await client.from("daily_assignments").insert(payload);
+      if (r.error) { fb.className = "fb show err"; fb.textContent = "مقدرتش أحفظ: " + (r.error.message || "خطأ"); return; }
+      box.innerHTML = "";
+      await loadWards();
+    });
   }
 
   async function loadMarks() {
@@ -791,7 +921,6 @@
     var r = await client.from("reading_marks").select("id, kind, page").eq("user_id", uid).order("created_at", { ascending: false }).limit(100);
     MARKS = r.data || [];
   }
-
   async function saveLast(page) {
     var u = await client.auth.getUser();
     var uid = u.data && u.data.user ? u.data.user.id : null;
@@ -799,7 +928,6 @@
     await client.from("reading_marks").delete().eq("user_id", uid).eq("kind", "last_position");
     await client.from("reading_marks").insert({ user_id: uid, kind: "last_position", page: page });
   }
-
   async function toggleMark(page) {
     var fb = el("msFb");
     var u = await client.auth.getUser();
@@ -818,7 +946,6 @@
     await loadMarks();
     renderMarks();
   }
-
   function renderMarks() {
     var box = el("msMarks");
     if (!box) return;
@@ -856,250 +983,82 @@
         var j = await r.json();
         data = j.data;
         MS_CACHE[n] = data;
-      } catch (e) {
-        box.textContent = "مقدرتش أحمّل الصفحة. جرّبي تاني.";
-        return;
-      }
+      } catch (e) { box.textContent = "مقدرتش أحمّل الصفحة. جرّبي تاني."; return; }
     }
     if (!data || !data.ayahs) { box.textContent = "الصفحة مش متاحة."; return; }
-    var html = "";
-    var lastSurah = 0;
-    data.ayahs.forEach(function (v) {
+    CUR_AYAHS = data.ayahs;
+    var html = "", lastSurah = 0;
+    data.ayahs.forEach(function (v, idx) {
       var sn = v.surah ? v.surah.number : 0;
       if (sn && sn !== lastSurah) {
         html += '<div class="msSurah">سورة ' + esc(v.surah.name.replace("سُورَةُ ", "")) + '</div>';
         lastSurah = sn;
       }
-      html += '<span class="msAyah">' + esc(v.text.replace("\ufeff", "")) + ' <span class="msNum">' + arNum(v.numberInSurah) + '</span></span> ';
+      html += '<span class="msAyah" data-i="' + idx + '">' + esc(v.text.replace("\ufeff", "")) + ' <span class="msNum">' + arNum(v.numberInSurah) + '</span></span> ';
     });
     box.innerHTML = html;
+    box.classList.toggle("hidewords", HIDE_WORDS);
+    Array.prototype.forEach.call(box.querySelectorAll(".msAyah"), function (sp) {
+      sp.addEventListener("click", function () { ayahActions(parseInt(sp.getAttribute("data-i"), 10)); });
+    });
     var meta = el("msMeta");
     if (meta) meta.textContent = "صفحة " + arNum(n) + " · الجزء " + arNum(data.ayahs[0].juz);
     renderMarks();
     saveLast(n);
   }
 
-  // ---------- الرسائل ----------
-  var MSGS = [], PROFILES = {};
-  function nameOf(uid) {
-    var p = PROFILES[uid];
-    return p ? (p.full_name || uid.slice(0, 6)) : uid.slice(0, 6);
-  }
-  async function loadProfiles(ids) {
-    var need = ids.filter(function (i) { return i && !PROFILES[i]; });
-    if (!need.length) return;
-    var r = await client.from("profiles").select("id, full_name, role").in("id", need);
-    (r.data || []).forEach(function (p) { PROFILES[p.id] = p; });
-  }
-
-  async function openMessages() {
-    el("panelText").textContent = "الرسائل: محادثاتك مع أولياء الأمور والمعلمات.";
-    el("panelBody").innerHTML = '<div class="fb" id="msgFb"></div><div class="list" id="msgList">…</div>';
-    await loadMessages();
-  }
-
-  async function loadMessages() {
-    var u = await client.auth.getUser();
-    var uid = u.data && u.data.user ? u.data.user.id : null;
-    if (!uid) return;
-    var r = await client.from("messages")
-      .select("id, sender_id, recipient_id, body, read_at, created_at, student_id")
-      .or("sender_id.eq." + uid + ",recipient_id.eq." + uid)
-      .order("created_at", { ascending: false }).limit(200);
-    MSGS = r.data || [];
-    var ids = [];
-    MSGS.forEach(function (m) { ids.push(m.sender_id); ids.push(m.recipient_id); });
-    await loadProfiles(Array.from(new Set(ids)));
-    renderThreads(uid);
-  }
-
-  function renderThreads(uid) {
-    var box = el("msgList");
-    if (!box) return;
-    var map = {};
-    MSGS.forEach(function (m) {
-      var other = m.sender_id === uid ? m.recipient_id : m.sender_id;
-      if (!map[other]) map[other] = { id: other, last: m, unread: 0 };
-      if (m.recipient_id === uid && !m.read_at) map[other].unread++;
-    });
-    var keys = Object.keys(map);
-    if (!keys.length) {
-      box.innerHTML = '<div class="item"><span class="meta">لسه مفيش رسائل. ابدأي محادثة من زر «رسالة جديدة».</span></div>';
-    } else {
-      box.innerHTML = keys.map(function (k) {
-        var t = map[k];
-        return '<button class="item rowbtn" data-thread="' + t.id + '" type="button">' +
-          '<span>' + esc(nameOf(t.id)) + (t.unread ? ' <span class="pill">' + arNum(t.unread) + ' جديد</span>' : '') + '</span>' +
-          '<span class="meta">' + esc(t.last.body).slice(0, 40) + '</span></button>';
-      }).join("");
-      Array.prototype.forEach.call(box.querySelectorAll("button[data-thread]"), function (b) {
-        b.addEventListener("click", function () { openThread(b.getAttribute("data-thread")); });
-      });
-    }
-    var btn = document.createElement("button");
-    btn.className = "btn2"; btn.type = "button"; btn.textContent = "+ رسالة جديدة";
-    btn.addEventListener("click", function () { newMessage(); });
-    box.parentNode.insertBefore(btn, box);
-  }
-
-  async function newMessage() {
-    var r = await client.from("profiles").select("id, full_name, role").order("full_name").limit(100);
-    var people = (r.data || []).filter(function (p) { return p.id !== (client.auth.getUser && true ? null : null); });
-    var box = el("msgList");
-    var opts = people.map(function (p) { return '<option value="' + p.id + '">' + esc(p.full_name || 'مستخدم') + ' (' + (ROLE_AR[p.role] || p.role) + ')</option>'; }).join("");
-    el("panelBody").insertAdjacentHTML("afterbegin",
-      '<div id="msgNew" class="card" style="margin-bottom:10px;padding:12px">' +
-        '<label for="msgTo">إلى</label><select id="msgTo">' + (opts || '<option value="">مفيش مستخدمين</option>') + '</select>' +
-        '<label for="msgBody">الرسالة</label><textarea id="msgBody" rows="3"></textarea>' +
-        '<button class="btn2" id="msgSend" type="button">إرسال</button>' +
-        '<div class="fb" id="msgNewFb"></div>' +
-      '</div>');
-    el("msgSend").addEventListener("click", async function () {
-      var fb = el("msgNewFb");
-      var to = el("msgTo").value;
-      var body = el("msgBody").value.trim();
-      if (!to || body.length < 1) { fb.className = "fb show err"; fb.textContent = "اختاري المستلم واكتبي الرسالة."; return; }
-      var u = await client.auth.getUser();
-      var rr = await client.from("messages").insert({ sender_id: u.data.user.id, recipient_id: to, body: body });
-      if (rr.error) { fb.className = "fb show err"; fb.textContent = "مقدرتش أبعت: " + (rr.error.message || "خطأ"); return; }
-      fb.className = "fb show ok"; fb.textContent = "اتبعتت.";
-      await loadMessages();
-      openThread(to);
-    });
-  }
-
-  async function openThread(otherId) {
-    var u = await client.auth.getUser();
-    var uid = u.data.user.id;
-    var r = await client.from("messages")
-      .select("id, sender_id, recipient_id, body, read_at, created_at")
-      .or("and(sender_id.eq." + uid + ",recipient_id.eq." + otherId + "),and(sender_id.eq." + otherId + ",recipient_id.eq." + uid + ")")
-      .order("created_at", { ascending: true }).limit(200);
-    var msgs = r.data || [];
-    var unread = msgs.filter(function (m) { return m.recipient_id === uid && !m.read_at; });
-    for (var i = 0; i < unread.length; i++) {
-      await client.from("messages").update({ read_at: new Date().toISOString() }).eq("id", unread[i].id);
-    }
-    el("panelText").textContent = "محادثة مع " + nameOf(otherId);
-    el("panelBody").innerHTML =
-      '<div class="list" id="thread">' + (msgs.length ? msgs.map(function (m) {
-        var mine = m.sender_id === uid;
-        return '<div class="item" style="flex-direction:column;align-items:stretch;gap:4px">' +
-          '<div style="display:flex;justify-content:space-between"><b>' + (mine ? "أنا" : esc(nameOf(m.sender_id))) + '</b>' +
-          '<span class="meta">' + txt(m.created_at).slice(0, 16).replace("T", " ") + (m.read_at ? " · اتقرت" : "") + '</span></div>' +
-          '<div>' + esc(m.body) + '</div></div>';
-      }).join("") : '<div class="item"><span class="meta">مفيش رسائل في المحادثة دي.</span></div>') + '</div>' +
-      '<label for="thBody">رد</label><textarea id="thBody" rows="2"></textarea>' +
-      '<button class="btn2" id="thSend" type="button">إرسال</button>' +
-      '<button class="ghost" id="thBack" type="button">رجوع للرسائل</button>' +
-      '<div class="fb" id="thFb"></div>';
-    el("thBack").addEventListener("click", function () { openMessages(); });
-    el("thSend").addEventListener("click", async function () {
-      var fb = el("thFb");
-      var body = el("thBody").value.trim();
-      if (!body) return;
-      var rr = await client.from("messages").insert({ sender_id: uid, recipient_id: otherId, body: body });
-      if (rr.error) { fb.className = "fb show err"; fb.textContent = "مقدرتش أبعت: " + (rr.error.message || "خطأ"); return; }
-      await loadMessages();
-      openThread(otherId);
-    });
-  }
-
-  // ---------- التقارير ----------
-  var REP_ROWS = [], REP_PERIOD = 7, REP_STUDENT = "";
-  function gradeCounts(rows) {
-    var c = { excellent: 0, very_good: 0, good: 0, needs_work: 0, repeat: 0, none: 0 };
-    rows.forEach(function (r) { if (r.grade) { c[r.grade] = (c[r.grade] || 0) + 1; } else { c.none++; } });
-    return c;
-  }
-  function ayahCount(r) {
-    if (r.surah_from === r.surah_to) return Math.max(0, r.ayah_to - r.ayah_from + 1);
-    var from = null, to = null;
-    for (var i = 0; i < SURAHS_PG.length; i++) {
-      if (SURAHS_PG[i].number === r.surah_from) from = SURAHS_PG[i];
-      if (SURAHS_PG[i].number === r.surah_to) to = SURAHS_PG[i];
-    }
-    if (!from || !to) return 0;
-    var n = (from.ayah_count || 0) - r.ayah_from + 1;
-    for (var s = r.surah_from + 1; s < r.surah_to; s++) {
-      for (var j = 0; j < SURAHS_PG.length; j++) { if (SURAHS_PG[j].number === s) n += (SURAHS_PG[j].ayah_count || 0); }
-    }
-    return n + r.ayah_to;
-  }
-
-  async function openReports() {
-    el("panelText").textContent = "التقارير: ملخّص تسميع الطالبات في فترة، وجاهز للطباعة أو PDF.";
-    el("panelBody").innerHTML =
-      '<div class="row" style="margin-top:6px">' +
-        '<div><label for="rpStudent">الطالبة</label><select id="rpStudent"><option value="">كل الطالبات</option></select></div>' +
-        '<div><label for="rpPeriod">الفترة</label><select id="rpPeriod">' +
-          '<option value="7">آخر ٧ أيام</option><option value="30">آخر ٣٠ يوم</option><option value="0">كل الفترات</option>' +
-        '</select></div>' +
-      '</div>' +
-      '<button class="btn2" id="rpRun" type="button">تحديث التقرير</button>' +
-      '<button class="ghost" id="rpPrint" type="button">طباعة / PDF</button>' +
-      '<div id="rpOut" style="margin-top:10px"></div>';
-    await loadData();
-    await loadSurahPages();
-    var sel = el("rpStudent");
-    sel.innerHTML = '<option value="">كل الطالبات</option>' + STUDENTS.map(function (s) {
-      return '<option value="' + s.id + '">' + esc(s.full_name) + '</option>';
-    }).join("");
-    el("rpRun").addEventListener("click", function () { REP_STUDENT = el("rpStudent").value; REP_PERIOD = parseInt(el("rpPeriod").value, 10); runReport(); });
-    el("rpPrint").addEventListener("click", function () { window.print(); });
-    runReport();
-  }
-
-  async function runReport() {
-    var box = el("rpOut");
-    if (!box) return;
-    box.innerHTML = '<span class="meta">بيتحضّر…</span>';
-    var q = client.from("recitation_entries")
-      .select("id, student_id, kind, surah_from, ayah_from, surah_to, ayah_to, grade, mistakes_count, notes, recited_at, pages_count")
-      .order("recited_at", { ascending: false }).limit(500);
-    if (REP_STUDENT) q = q.eq("student_id", REP_STUDENT);
-    if (REP_PERIOD > 0) {
-      var since = new Date(Date.now() - REP_PERIOD * 86400000).toISOString();
-      q = q.gte("recited_at", since);
-    }
-    var r = await q;
-    if (r.error) { box.innerHTML = '<div class="fb show err">مقدرتش أقرأ التسميعات: ' + esc(r.error.message) + '</div>'; return; }
-    REP_ROWS = r.data || [];
-    var g = gradeCounts(REP_ROWS);
-    var ayahs = 0, pages = 0;
-    REP_ROWS.forEach(function (x) { ayahs += ayahCount(x); pages += (x.pages_count ? Number(x.pages_count) : 0); });
-    var title = REP_STUDENT ? nameOfStudent(REP_STUDENT) : "كل الطالبات";
-    var periodTxt = REP_PERIOD === 7 ? "آخر ٧ أيام" : (REP_PERIOD === 30 ? "آخر ٣٠ يوم" : "كل الفترات");
+  async function ayahActions(idx) {
+    var v = CUR_AYAHS[idx];
+    if (!v) return;
+    var s = v.surah ? v.surah.number : 1;
+    var a = v.numberInSurah;
+    var box = el("msAyahBox");
     box.innerHTML =
-      '<div class="report" id="reportBox">' +
-        '<h3 style="margin:0 0 4px">تقرير التسميع — ' + esc(title) + '</h3>' +
-        '<div class="meta" style="margin-bottom:10px">' + periodTxt + ' · اتولد في ' + new Date().toLocaleDateString("ar-EG") + '</div>' +
-        '<div class="row">' +
-          '<div class="stat"><b>' + arNum(REP_ROWS.length) + '</b><span>تسميع</span></div>' +
-          '<div class="stat"><b>' + arNum(ayahs) + '</b><span>آية</span></div>' +
-          '<div class="stat"><b>' + arNum(pages) + '</b><span>صفحة</span></div>' +
+      '<div class="card" style="margin-top:10px;padding:12px">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center">' +
+          '<b>' + esc(surahNameOf(s)) + ' · آية ' + arNum(a) + '</b>' +
+          '<button class="ghost" id="ayaClose" type="button">إغلاق</button>' +
         '</div>' +
-        '<div class="list" style="margin-top:10px">' +
-          '<div class="item"><span>ممتاز</span><span class="meta">' + arNum(g.excellent) + '</span></div>' +
-          '<div class="item"><span>جيد جدًا</span><span class="meta">' + arNum(g.very_good) + '</span></div>' +
-          '<div class="item"><span>جيد</span><span class="meta">' + arNum(g.good) + '</span></div>' +
-          '<div class="item"><span>محتاج شغل</span><span class="meta">' + arNum(g.needs_work) + '</span></div>' +
-          '<div class="item"><span>إعادة</span><span class="meta">' + arNum(g.repeat) + '</span></div>' +
-          '<div class="item"><span>بدون تقييم</span><span class="meta">' + arNum(g.none) + '</span></div>' +
+        '<div class="row" style="margin-top:8px">' +
+          '<div><button class="btn2" id="ayaPlay" type="button">تشغيل</button></div>' +
+          '<div><button class="ghost" id="ayaRepeat" type="button">تكرار ٣ مرات</button></div>' +
+          '<div><button class="ghost" id="ayaStop" type="button">إيقاف</button></div>' +
         '</div>' +
-        '<h4 style="margin:14px 0 6px">التفاصيل</h4>' +
-        '<div class="list">' +
-          (REP_ROWS.length ? REP_ROWS.map(function (x) {
-            var st = STUDENTS.filter(function (s) { return s.id === x.student_id; })[0];
-            return '<div class="item"><span>' + (st ? esc(st.full_name) : "—") + ' · ' + surahName(x.surah_from) + ' ' + x.ayah_from + ' → ' + surahName(x.surah_to) + ' ' + x.ayah_to + '</span>' +
-              '<span class="meta">' + txt(x.recited_at).slice(0, 10) + ' · ' + (x.grade ? (GRADE_AR[x.grade] || x.grade) : "بدون تقييم") + '</span></div>';
-          }).join("") : '<div class="item"><span class="meta">مفيش تسميعات في الفترة دي.</span></div>') +
-        '</div>' +
+        '<div class="fb" id="ayaFb"></div>' +
+        '<div id="ayaTafsir" class="meta" style="margin-top:8px"></div>' +
       '</div>';
+    el("ayaClose").addEventListener("click", function () { box.innerHTML = ""; });
+    el("ayaPlay").addEventListener("click", function () { playAyah(s, a, 1); });
+    el("ayaRepeat").addEventListener("click", function () { playAyah(s, a, 3); });
+    el("ayaStop").addEventListener("click", function () { var au = el("msAudio"); if (au) { au.pause(); AUDIO_QUEUE = 0; } });
+    var tf = el("ayaTafsir");
+    tf.textContent = "بيجيب التفسير…";
+    try {
+      var r = await fetch("https://api.alquran.cloud/v1/ayah/" + s + ":" + a + "/ar.muyassar");
+      var j = await r.json();
+      tf.textContent = (j.data && j.data.text) ? ("التفسير الميسر: " + j.data.text) : "التفسير مش متاح.";
+    } catch (e) { tf.textContent = "التفسير مش متاح دلوقتي."; }
   }
-  function nameOfStudent(id) {
-    for (var i = 0; i < STUDENTS.length; i++) { if (STUDENTS[i].id === id) return STUDENTS[i].full_name; }
-    return "طالبة";
+
+  async function playAyah(s, a, times) {
+    var fb = el("ayaFb");
+    var au = el("msAudio");
+    if (!au) return;
+    fb.className = "fb"; fb.textContent = "بيجهّز الصوت…";
+    try {
+      var r = await fetch("https://api.alquran.cloud/v1/ayah/" + s + ":" + a + "/ar.alafasy");
+      var j = await r.json();
+      if (!j.data || !j.data.audio) { fb.className = "fb show err"; fb.textContent = "الصوت مش متاح."; return; }
+      AUDIO_QUEUE = times;
+      au.src = j.data.audio;
+      au.onended = function () {
+        AUDIO_QUEUE--;
+        if (AUDIO_QUEUE > 0) { au.currentTime = 0; au.play(); }
+      };
+      await au.play();
+      fb.className = "fb show ok";
+      fb.textContent = times > 1 ? ("بيتكرر " + arNum(times) + " مرات") : "بيتشغّل";
+    } catch (e) { fb.className = "fb show err"; fb.textContent = "المتصفح منع التشغيل أو الصوت مش متاح."; }
   }
 
   function openPanel(t) {
