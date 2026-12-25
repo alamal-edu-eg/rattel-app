@@ -816,7 +816,7 @@
     if (!q || q.length < 2) { out.innerHTML = ""; return; }
     out.innerHTML = '<div class="meta">بيدوّر…</div>';
     try {
-      var r = await fetch("https://api.alquran.cloud/v1/search/" + encodeURIComponent(q) + "/all/ar");
+      var r = await fetch("https://api.alquran.cloud/v1/search/" + encodeURIComponent(q) + "/all/quran-uthmani");
       var j = await r.json();
       var ms = (j.data && j.data.matches) || [];
       if (!ms.length) { out.innerHTML = '<div class="meta">مفيش نتائج.</div>'; return; }
